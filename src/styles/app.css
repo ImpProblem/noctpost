@@ -488,6 +488,63 @@ html.platform-mac .titlebar {
   gap: 2px;
 }
 
+/* Compact switch: on = archived (done) mail is hidden. */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 4px;
+  margin-right: 4px;
+  border-radius: 6px;
+  color: var(--text-4);
+  font-size: 11px;
+  white-space: nowrap;
+  transition: color 110ms ease;
+}
+
+.toggle:hover {
+  color: var(--text-2);
+}
+
+.toggle.on {
+  color: var(--text-3);
+}
+
+.toggle-track {
+  position: relative;
+  width: 26px;
+  height: 15px;
+  flex: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.13);
+  transition: background 130ms ease;
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #8b929c;
+  transition: transform 140ms cubic-bezier(0.2, 0.9, 0.25, 1), background 130ms ease;
+}
+
+.toggle.on .toggle-track {
+  background: var(--accent);
+}
+
+.toggle.on .toggle-knob {
+  transform: translateX(11px);
+  background: #1a1206;
+}
+
+.toggle-text {
+  letter-spacing: 0.01em;
+}
+
 .icon-btn {
   width: 28px;
   height: 28px;

@@ -127,6 +127,7 @@ export interface ThreadFilter {
   view: string;
   unreadOnly: boolean;
   starredOnly: boolean;
+  hideArchived: boolean;
   limit: number;
   offset: number;
 }

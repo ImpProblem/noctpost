@@ -231,8 +231,15 @@ pub struct ThreadFilter {
     pub view: String,
     pub unread_only: bool,
     pub starred_only: bool,
+    /// `true` (default) keeps archived threads out of the unified inbox.
+    #[serde(default = "default_true")]
+    pub hide_archived: bool,
     pub limit: i64,
     pub offset: i64,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl ThreadFilter {
@@ -242,6 +249,7 @@ impl ThreadFilter {
             view: "unified".to_string(),
             unread_only: false,
             starred_only: false,
+            hide_archived: true,
             limit: 200,
             offset: 0,
         }

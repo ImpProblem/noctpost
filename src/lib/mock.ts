@@ -168,7 +168,13 @@ function bootstrap(): Bootstrap {
 function listThreads(filter: ThreadFilter): ThreadSummary[] {
   return threads
     .map(toSummary)
-    .filter((t) => matchesView(t, filter.view))
+    .filter((t) => {
+      if (filter.view !== "unified") return matchesView(t, filter.view);
+      if (t.snoozedUntil > Date.now()) return false;
+      return filter.hideArchived
+        ? t.folderKind === "inbox"
+        : t.folderKind === "inbox" || t.folderKind === "archive";
+    })
     .filter((t) => !filter.accountId || t.accountId === filter.accountId)
     .filter((t) => !filter.unreadOnly || t.unread)
     .filter((t) => !filter.starredOnly || t.starred)

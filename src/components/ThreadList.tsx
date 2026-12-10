@@ -82,6 +82,9 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
           {thread.hasAttachments && (
             <Icon name="paperclip" size={11} style={{ color: "var(--text-4)", flex: "none" }} />
           )}
+          {thread.folderKind === "archive" && (
+            <Icon name="check" size={11} style={{ color: "var(--text-4)", flex: "none" }} />
+          )}
           {thread.snoozedUntil > Date.now() && (
             <Icon name="clock" size={11} style={{ color: "var(--accent)", flex: "none" }} />
           )}
@@ -148,6 +151,8 @@ export function ThreadList() {
   const selection = useMail((s) => s.selection);
   const bulk = useMail((s) => s.bulk);
   const clearSelection = useMail((s) => s.clearSelection);
+  const hideArchived = useMail((s) => s.hideArchived);
+  const setHideArchived = useMail((s) => s.setHideArchived);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const unreadCount = useMemo(() => threads.filter((t) => t.unread).length, [threads]);
@@ -187,6 +192,22 @@ export function ThreadList() {
         <span className="list-title">{title}</span>
         <span className="list-count">{threads.length}</span>
         <div className="list-actions">
+          {view === "unified" && (
+            <button
+              className={`toggle${hideArchived ? " on" : ""}`}
+              onClick={() => void setHideArchived(!hideArchived)}
+              title={
+                hideArchived
+                  ? "Показать письма, отмеченные выполненными (в архиве)"
+                  : "Скрывать письма, отмеченные выполненными"
+              }
+            >
+              <span className="toggle-track">
+                <span className="toggle-knob" />
+              </span>
+              <span className="toggle-text">Выполненные</span>
+            </button>
+          )}
           <button
             className="icon-btn"
             title="Синхронизировать (⌘R)"

@@ -18,6 +18,7 @@ interface MailState {
   accountId: string | null;
   unreadOnly: boolean;
   starredOnly: boolean;
+  hideArchived: boolean;
   threads: ThreadSummary[];
   selectedId: string | null;
   detail: ThreadDetail | null;
@@ -44,6 +45,7 @@ interface MailState {
   setAddOpen: (open: boolean) => void;
   setView: (view: string, accountId?: string | null) => Promise<void>;
   setFilters: (patch: Partial<Pick<MailState, "unreadOnly" | "starredOnly">>) => Promise<void>;
+  setHideArchived: (hide: boolean) => Promise<void>;
   select: (id: string | null) => Promise<void>;
   clickThread: (id: string, mode: "single" | "toggle" | "range") => Promise<void>;
   selectAll: () => void;
@@ -77,6 +79,7 @@ export const useMail = create<MailState>((set, get) => {
       view: s.view,
       unreadOnly: s.unreadOnly,
       starredOnly: s.starredOnly,
+      hideArchived: s.hideArchived,
       limit: 300,
       offset: 0,
     };
@@ -111,6 +114,7 @@ export const useMail = create<MailState>((set, get) => {
     accountId: null,
     unreadOnly: false,
     starredOnly: false,
+    hideArchived: true,
     threads: [],
     selectedId: null,
     detail: null,
@@ -245,6 +249,14 @@ export const useMail = create<MailState>((set, get) => {
 
     setFilters: async (patch) => {
       set(patch);
+      const threads = await loadThreads();
+      if (get().selectedId && !threads.some((t) => t.id === get().selectedId)) {
+        await get().select(threads[0]?.id ?? null);
+      }
+    },
+
+    setHideArchived: async (hide) => {
+      set({ hideArchived: hide });
       const threads = await loadThreads();
       if (get().selectedId && !threads.some((t) => t.id === get().selectedId)) {
         await get().select(threads[0]?.id ?? null);

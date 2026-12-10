@@ -373,7 +373,11 @@ impl Store {
 
         match filter.view.as_str() {
             "unified" => {
-                sql.push_str(" AND f.kind = 'inbox'");
+                if filter.hide_archived {
+                    sql.push_str(" AND f.kind = 'inbox'");
+                } else {
+                    sql.push_str(" AND f.kind IN ('inbox', 'archive')");
+                }
                 sql.push_str(&visible);
             }
             "snoozed" => sql.push_str(&format!(" AND t.snoozed_until > {NOW_MS}")),
