@@ -22,7 +22,20 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 /// stops asking for permission after every rebuild. Release builds keep using
 /// the Keychain.
 fn dev_secrets_path() -> Option<std::path::PathBuf> {
-    std::env::var("NOCTPOST_SECRETS_FILE").ok().map(Into::into)
+    if let Ok(path) = std::env::var("NOCTPOST_SECRETS_FILE") {
+        return Some(path.into());
+    }
+    // Debug builds pick the local vault automatically, so a rebuild never
+    // triggers the macOS Keychain prompt.
+    if cfg!(debug_assertions) {
+        if let Some(home) = std::env::var_os("HOME") {
+            let path = std::path::PathBuf::from(home).join(".config/noctpost/secrets.json");
+            if path.exists() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 fn dev_secrets() -> std::collections::HashMap<String, String> {
