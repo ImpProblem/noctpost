@@ -16,9 +16,6 @@ export function Rail() {
         <Icon name="inbox" size={19} />
         {unreadTotal > 0 && <span className="rail-badge">{unreadTotal > 99 ? "99" : unreadTotal}</span>}
       </button>
-      <button className="rail-btn" title="Календарь" onClick={soon("Календарь")}>
-        <Icon name="calendar" size={18} />
-      </button>
       <button className="rail-btn" title="Контакты" onClick={soon("Контакты")}>
         <Icon name="users" size={18} />
       </button>
