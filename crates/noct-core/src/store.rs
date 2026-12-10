@@ -82,6 +82,17 @@ CREATE INDEX IF NOT EXISTS idx_threads_last ON threads(last_message_at DESC);
 CREATE INDEX IF NOT EXISTS idx_threads_starred ON threads(starred, last_message_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages(thread_id, date);
 
+CREATE TABLE IF NOT EXISTS attachments (
+    id         TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    filename   TEXT NOT NULL,
+    mime       TEXT NOT NULL DEFAULT 'application/octet-stream',
+    size       INTEGER NOT NULL DEFAULT 0,
+    data       BLOB NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     message_id UNINDEXED,
     thread_id UNINDEXED,
@@ -475,9 +486,37 @@ impl Store {
                     date: r.get(10)?,
                     unread: r.get::<_, i64>(11)? != 0,
                     has_attachments: r.get::<_, i64>(12)? != 0,
+                    attachments: Vec::new(),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let mut by_message: std::collections::HashMap<String, Vec<Attachment>> =
+            std::collections::HashMap::new();
+        let mut attachment_stmt = conn.prepare(
+            "SELECT a.message_id, a.id, a.filename, a.mime, a.size \
+             FROM attachments a JOIN messages m ON m.id = a.message_id \
+             WHERE m.thread_id = ?1 ORDER BY a.rowid",
+        )?;
+        let rows = attachment_stmt.query_map(params![thread_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                Attachment {
+                    id: r.get(1)?,
+                    filename: r.get(2)?,
+                    mime: r.get(3)?,
+                    size: r.get(4)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (message_id, attachment) = row?;
+            by_message.entry(message_id).or_default().push(attachment);
+        }
+        let mut messages = messages;
+        for message in &mut messages {
+            message.attachments = by_message.remove(&message.id).unwrap_or_default();
+        }
 
         Ok(Some(ThreadDetail { thread, messages }))
     }
@@ -666,6 +705,25 @@ impl Store {
         )?;
 
         tx.execute(
+            "DELETE FROM attachments WHERE message_id = ?1",
+            params![incoming.id],
+        )?;
+        for attachment in &incoming.attachments {
+            tx.execute(
+                "INSERT INTO attachments(id, message_id, filename, mime, size, data) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    attachment.id,
+                    incoming.id,
+                    attachment.filename,
+                    attachment.mime,
+                    attachment.data.len() as i64,
+                    &attachment.data
+                ],
+            )?;
+        }
+
+        tx.execute(
             "UPDATE threads SET archived = 0 WHERE id = ?1 AND ?2 > last_message_at",
             params![thread_id, incoming.date],
         )?;
@@ -751,12 +809,13 @@ impl Store {
             }
         };
 
+        let message_id = format!("sent-{}", uuid::Uuid::new_v4());
         tx.execute(
             "INSERT INTO messages(id, thread_id, account_id, mailbox, uid, message_id_header, \
              from_name, from_email, to_addr, cc_addr, subject, body_text, body_html, date, unread, has_attachments) \
-             VALUES (?1, ?2, ?3, '__sent', 0, NULL, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, 0, 0)",
+             VALUES (?1, ?2, ?3, '__sent', 0, NULL, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, 0, ?11)",
             params![
-                format!("sent-{}", uuid::Uuid::new_v4()),
+                message_id,
                 thread_id,
                 account.id,
                 account.name,
@@ -777,13 +836,49 @@ impl Store {
                 )?,
                 input.subject,
                 input.body,
-                now_ms
+                now_ms,
+                if input.attachments.is_empty() { 0 } else { 1 }
             ],
         )?;
+
+        for (index, path) in input.attachments.iter().enumerate() {
+            let data = std::fs::read(path)?;
+            let filename = std::path::Path::new(path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("attachment")
+                .to_string();
+            let mime = mime_guess::from_path(path).first_or_octet_stream().to_string();
+            tx.execute(
+                "INSERT INTO attachments(id, message_id, filename, mime, size, data) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    format!("{message_id}:att:{index}"),
+                    message_id,
+                    filename,
+                    mime,
+                    data.len() as i64,
+                    data
+                ],
+            )?;
+        }
 
         refresh_thread(&tx, &thread_id)?;
         tx.commit()?;
         Ok(thread_id)
+    }
+
+    /// Bytes of one stored attachment, for "save as".
+    pub fn attachment_data(&self, attachment_id: &str) -> Result<Option<(String, Vec<u8>)>> {
+        let conn = self.lock();
+        let row = conn
+            .query_row(
+                "SELECT filename, data FROM attachments WHERE id = ?1",
+                params![attachment_id],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)),
+            )
+            .optional()?;
+        Ok(row)
     }
 
     pub fn set_last_sync(&self, account_id: &str, at_ms: i64) -> Result<()> {
@@ -1206,6 +1301,7 @@ mod tests {
                     unread: uid == 2,
                     has_attachments: false,
                     message_id_header: None,
+                    attachments: vec![],
                 })
                 .unwrap();
         }
@@ -1230,6 +1326,7 @@ mod tests {
             subject: "Привет".to_string(),
             body: "Текст письма".to_string(),
             thread_id: None,
+            attachments: vec![],
         };
         let thread_id = store
             .record_outgoing(&account, &input, 1_700_000_000_000)
@@ -1274,6 +1371,7 @@ mod tests {
                 unread: true,
                 has_attachments: false,
                 message_id_header: None,
+                attachments: vec![],
             })
             .unwrap();
 
@@ -1332,6 +1430,7 @@ mod tests {
                 unread: true,
                 has_attachments: false,
                 message_id_header: None,
+                attachments: vec![],
             })
             .unwrap();
 
@@ -1385,6 +1484,7 @@ mod tests {
             unread: true,
             has_attachments: false,
             message_id_header: None,
+            attachments: vec![],
         };
         store.upsert_incoming(&build()).unwrap();
         store.upsert_incoming(&build()).unwrap();

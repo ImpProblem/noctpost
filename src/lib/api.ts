@@ -41,6 +41,8 @@ export const api = {
     call<null>("snooze_threads", { threadIds, until }),
   unsnoozeThreads: (threadIds: string[]) => call<null>("unsnooze_threads", { threadIds }),
   sendMessage: (input: OutgoingMessage) => call<string>("send_message", { input }),
+  saveAttachment: (attachmentId: string, path: string) =>
+    call<null>("save_attachment", { attachmentId, path }),
   unreadTotal: () => call<number>("unread_total"),
   addAccount: (input: NewAccountInput) => call<Account>("add_account", { input }),
   syncAll: () => call<SyncReport[]>("sync_all"),

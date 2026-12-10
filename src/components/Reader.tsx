@@ -1,8 +1,12 @@
+import { save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { api, isTauri } from "../lib/api";
 import { useMail } from "../state/store";
+import type { Attachment } from "../types";
 import {
   avatarColor,
   displayName,
   formatFullDate,
+  formatSize,
   initials,
   participantLine,
 } from "../lib/format";
@@ -45,6 +49,21 @@ export function Reader() {
   const people = messages.flatMap((m) => [m.from, ...m.to]);
   const latest = messages[messages.length - 1];
   const ownEmails = new Set(accounts.map((a) => a.email));
+
+  const saveAttachment = async (attachment: Attachment) => {
+    if (!isTauri) {
+      pushToast("Сохранение вложений доступно в приложении");
+      return;
+    }
+    try {
+      const path = await saveDialog({ defaultPath: attachment.filename });
+      if (!path) return;
+      await api.saveAttachment(attachment.id, path);
+      pushToast("Вложение сохранено");
+    } catch (error) {
+      pushToast(String(error));
+    }
+  };
 
   // "кому: мне" reads better than "кому: Я" in a one-to-one thread.
   const recipients = (list: typeof messages[number]["to"]) => {
@@ -166,11 +185,28 @@ export function Reader() {
 
               <MessageBody message={message} />
 
-              {message.hasAttachments && (
-                <div className="msg-attachment">
-                  <Icon name="paperclip" size={14} />
-                  Вложение
+              {message.attachments.length > 0 ? (
+                <div className="msg-attachments">
+                  {message.attachments.map((attachment) => (
+                    <button
+                      key={attachment.id}
+                      className="msg-attachment"
+                      title="Сохранить вложение"
+                      onClick={() => void saveAttachment(attachment)}
+                    >
+                      <Icon name="paperclip" size={14} />
+                      <span className="att-name">{attachment.filename}</span>
+                      <span className="att-size">{formatSize(attachment.size)}</span>
+                    </button>
+                  ))}
                 </div>
+              ) : (
+                message.hasAttachments && (
+                  <div className="msg-attachment">
+                    <Icon name="paperclip" size={14} />
+                    Вложение
+                  </div>
+                )
               )}
 
               {index === messages.length - 1 && (

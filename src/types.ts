@@ -82,6 +82,13 @@ export interface ThreadSummary {
   trashed: boolean;
 }
 
+export interface Attachment {
+  id: string;
+  filename: string;
+  mime: string;
+  size: number;
+}
+
 export interface Message {
   id: string;
   threadId: string;
@@ -95,6 +102,7 @@ export interface Message {
   date: number;
   unread: boolean;
   hasAttachments: boolean;
+  attachments: Attachment[];
 }
 
 export interface ThreadDetail {
@@ -110,6 +118,7 @@ export interface OutgoingMessage {
   subject: string;
   body: string;
   threadId?: string;
+  attachments: string[];
 }
 
 export interface SearchHit {

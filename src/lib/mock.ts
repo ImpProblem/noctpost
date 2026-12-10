@@ -209,6 +209,16 @@ function getThread(threadId: string): ThreadDetail | null {
     date: dateMs(m.date),
     unread: isUnread(m, threadId),
     hasAttachments: m.hasAttachments ?? false,
+    attachments: (m.hasAttachments ?? false)
+      ? [
+          {
+            id: `mock-att-${m.id}`,
+            filename: "договор.pdf",
+            mime: "application/pdf",
+            size: 184320,
+          },
+        ]
+      : [],
   }));
   return { thread: summary, messages: detail };
 }

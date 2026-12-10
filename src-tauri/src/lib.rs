@@ -316,6 +316,22 @@ async fn send_message(state: State<'_, AppState>, input: OutgoingMessage) -> Res
         .map_err(err)
 }
 
+
+#[tauri::command]
+async fn save_attachment(
+    state: State<'_, AppState>,
+    attachment_id: String,
+    path: String,
+) -> Result<(), String> {
+    let (_filename, data) = state
+        .store
+        .attachment_data(&attachment_id)
+        .map_err(err)?
+        .ok_or_else(|| "вложение не найдено".to_string())?;
+    std::fs::write(path, data).map_err(err)?;
+    Ok(())
+}
+
 /// Kept for the composer milestone: this is where a real SMTP submission will
 /// live. For now it only validates and echoes the draft back.
 #[tauri::command]
@@ -348,6 +364,22 @@ fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
                 }
             };
 
+            // Catch up after a restart or a dropped connection: IDLE only
+            // reports changes that happen while we are listening.
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            let stale = store
+                .get_account(&account.id)
+                .ok()
+                .flatten()
+                .map(|current| now_ms - current.last_sync_at > 20_000)
+                .unwrap_or(true);
+            if stale && noct_core::mail::sync_account(&store, &account, &password).is_ok() {
+                let _ = app.emit("mail:changed", account.id.clone());
+            }
+
             if noct_core::mail::wait_for_change(&account, &password).is_ok() {
                 if noct_core::mail::sync_account(&store, &account, &password).is_ok() {
                     let _ = app.emit("mail:changed", account.id.clone());
@@ -362,6 +394,7 @@ fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -393,6 +426,7 @@ pub fn run() {
             sync_all,
             sync_account,
             send_message,
+            save_attachment,
             queue_outgoing,
         ])
         .run(tauri::generate_context!())

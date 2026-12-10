@@ -168,6 +168,24 @@ pub struct ThreadSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub id: String,
+    pub filename: String,
+    pub mime: String,
+    pub size: i64,
+}
+
+/// Attachment bytes on the way from IMAP into the local store.
+#[derive(Debug, Clone)]
+pub struct IncomingAttachment {
+    pub id: String,
+    pub filename: String,
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
     pub thread_id: String,
@@ -183,6 +201,7 @@ pub struct Message {
     pub date: i64,
     pub unread: bool,
     pub has_attachments: bool,
+    pub attachments: Vec<Attachment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -275,6 +294,9 @@ pub struct OutgoingMessage {
     /// Set when replying, so the sent copy joins the existing thread.
     #[serde(default)]
     pub thread_id: Option<String>,
+    /// Local file paths to attach (read when sending).
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }
 
 /// One parsed server message on its way into the local store.
@@ -295,6 +317,7 @@ pub struct IncomingMessage {    pub id: String,
     pub unread: bool,
     pub has_attachments: bool,
     pub message_id_header: Option<String>,
+    pub attachments: Vec<IncomingAttachment>,
 }
 
 /// Result of syncing a single account, surfaced to the UI.

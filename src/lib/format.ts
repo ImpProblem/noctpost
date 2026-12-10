@@ -124,3 +124,9 @@ export function forwardBlock(message: Message): string {
   const recipients = message.to.map((person) => person.email).join(", ");
   return `\n\n---------- Пересланное письмо ----------\nОт: ${displayName(message.from)} <${message.from.email}>\nДата: ${formatFullDate(message.date)}\nКому: ${recipients}\nТема: ${message.subject}\n\n${message.bodyText}`;
 }
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}

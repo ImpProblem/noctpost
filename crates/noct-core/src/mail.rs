@@ -7,7 +7,7 @@
 use anyhow::{anyhow, Context, Result};
 use imap::types::Flag;
 use lettre::message::header::ContentType;
-use lettre::message::Mailbox;
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{Message as Email, SmtpTransport, Transport};
@@ -188,6 +188,38 @@ fn parse_message(
         .map(|d| d.to_timestamp() * 1000)
         .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
 
+    let mut attachments = Vec::new();
+    for (index, part) in parsed.attachments().enumerate() {
+        // Inline images referenced by Content-ID are part of the HTML body,
+        // not files the user wants to save.
+        let inline = part
+            .content_disposition()
+            .map(|disposition| disposition.ctype().eq_ignore_ascii_case("inline"))
+            .unwrap_or(false);
+        if inline && part.content_id().is_some() {
+            continue;
+        }
+
+        let filename = part
+            .attachment_name()
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("attachment-{index}"));
+        let mime = part
+            .content_type()
+            .and_then(|content_type| {
+                content_type
+                    .subtype()
+                    .map(|subtype| format!("{}/{}", content_type.ctype(), subtype))
+            })
+            .unwrap_or_else(|| "application/octet-stream".to_string());
+        attachments.push(IncomingAttachment {
+            id: format!("{account_id}:{mailbox}:{uid}:att:{index}"),
+            filename,
+            mime,
+            data: part.decoded().to_vec(),
+        });
+    }
+
     let html = parsed.body_html(0).map(|c| c.to_string());
     let text = parsed
         .body_text(0)
@@ -211,8 +243,9 @@ fn parse_message(
         body_html: html,
         date,
         unread,
-        has_attachments: parsed.attachments().count() > 0,
+        has_attachments: !attachments.is_empty(),
         message_id_header: parsed.message_id().map(str::to_string),
+        attachments,
     })
 }
 
@@ -342,10 +375,34 @@ pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str)
             .map_err(|e| anyhow!("скрытая копия {address}: {e}"))?);
     }
 
-    let email = builder
-        .header(ContentType::TEXT_PLAIN)
-        .body(input.body.clone())
-        .map_err(|e| anyhow!("сборка письма: {e}"))?;
+    let email = if input.attachments.is_empty() {
+        builder
+            .header(ContentType::TEXT_PLAIN)
+            .body(input.body.clone())
+    } else {
+        let mut multipart = MultiPart::mixed().singlepart(
+            SinglePart::builder()
+                .header(ContentType::TEXT_PLAIN)
+                .body(input.body.clone()),
+        );
+        for path in &input.attachments {
+            let data = std::fs::read(path)
+                .map_err(|e| anyhow!("вложение {path}: {e}"))?;
+            let name = std::path::Path::new(path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("attachment")
+                .to_string();
+            let mime = mime_guess::from_path(path).first_or_octet_stream();
+            let content_type: ContentType = mime
+                .to_string()
+                .parse()
+                .map_err(|e| anyhow!("MIME вложения: {e}"))?;
+            multipart = multipart.singlepart(Attachment::new(name).body(data, content_type));
+        }
+        builder.multipart(multipart)
+    }
+    .map_err(|e| anyhow!("сборка письма: {e}"))?;
 
     let tls = TlsParameters::new(account.smtp_host.clone())
         .map_err(|e| anyhow!("TLS: {e}"))?;

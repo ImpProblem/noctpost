@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { isTauri } from "../lib/api";
 import { useMail } from "../state/store";
 import { Icon } from "./Icon";
 
@@ -15,6 +17,7 @@ export function Composer() {
   const update = useMail((s) => s.updateComposer);
   const close = useMail((s) => s.closeComposer);
   const send = useMail((s) => s.sendComposer);
+  const pushToast = useMail((s) => s.pushToast);
 
   const toRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -45,6 +48,25 @@ export function Composer() {
   }, [open, close, send]);
 
   if (!draft) return null;
+
+  const attach = async () => {
+    if (!isTauri) {
+      pushToast("Вложения доступны в приложении");
+      return;
+    }
+    const picked = await openDialog({ multiple: true });
+    if (!picked) return;
+    const paths = Array.isArray(picked) ? picked : [picked];
+    update({
+      attachments: [
+        ...draft.attachments,
+        ...paths.map((path) => ({
+          path,
+          name: path.split("/").pop() ?? path,
+        })),
+      ],
+    });
+  };
 
   return (
     <div className="dialog-overlay composer-overlay" onMouseDown={close}>
@@ -114,12 +136,38 @@ export function Composer() {
           />
         </div>
 
+        {draft.attachments.length > 0 && (
+          <div className="composer-attachments">
+            {draft.attachments.map((file) => (
+              <span className="composer-attachment" key={file.path}>
+                <Icon name="paperclip" size={12} />
+                {file.name}
+                <button
+                  className="composer-attachment-remove"
+                  title="Убрать"
+                  onClick={() =>
+                    update({
+                      attachments: draft.attachments.filter((item) => item.path !== file.path),
+                    })
+                  }
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         {draft.error && <div className="dialog-error composer-error">{draft.error}</div>}
 
         <div className="composer-actions">
           <span className="composer-hint">
             <kbd>⌘⏎</kbd> отправить
           </span>
+          <button className="btn" onClick={() => void attach()} disabled={draft.sending}>
+            <Icon name="paperclip" size={13} />
+            Прикрепить
+          </button>
           <button className="btn" onClick={close} disabled={draft.sending}>
             Отмена
           </button>

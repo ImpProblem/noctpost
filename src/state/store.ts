@@ -21,6 +21,7 @@ export interface ComposerDraft {
   body: string;
   sending: boolean;
   error?: string;
+  attachments: { path: string; name: string }[];
 }
 
 export interface Toast {
@@ -250,6 +251,7 @@ export const useMail = create<MailState>((set, get) => {
         subject: "",
         body: "",
         sending: false,
+        attachments: [],
       };
 
       if (mode !== "new" && thread && last) {
@@ -311,6 +313,7 @@ export const useMail = create<MailState>((set, get) => {
           subject: draft.subject,
           body: draft.body,
           threadId: draft.threadId,
+          attachments: draft.attachments.map((file) => file.path),
         });
         set({ composer: null });
         await get().reload();

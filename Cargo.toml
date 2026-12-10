@@ -20,8 +20,10 @@ imap = "2.4.1"
 native-tls = "0.2.14"
 mail-parser = "1.0.4"
 lettre = "0.11.26"
+mime_guess = "2.0.5"
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 tauri = { version = "2.13.0" }
+tauri-plugin-dialog = "2"
 tauri-build = { version = "2.8.0" }
 
 [profile.dev]
