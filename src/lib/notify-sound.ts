@@ -1,70 +1,81 @@
 // New-mail chime: two owl calls cut from one CC0 recording.
 // "Owl Hooting" by howebzar — https://freesound.org/people/howebzar/sounds/415153 (CC0 1.0).
-// The full take has the call twice; the two halves live in public/sounds.
+//
+// Playback goes through Web Audio, not <audio>: priming is then a silent
+// `AudioContext.resume()`, with no risk of both files leaking a sound at once.
 const SOURCES = ["/sounds/owl-1.mp3", "/sounds/owl-2.mp3"];
 
 const VOLUME = 0.55;
 /// Never chime twice within this window, whatever the number of synced accounts.
 const MIN_GAP_MS = 8000;
 
-let players: HTMLAudioElement[] | null = null;
+let context: AudioContext | null = null;
+let buffers: AudioBuffer[] = [];
+let loading: Promise<void> | null = null;
 let lastIndex = -1;
 let lastPlayedAt = 0;
 let primed = false;
 
-function pool(): HTMLAudioElement[] {
-  if (!players) {
-    players = SOURCES.map((src) => {
-      const audio = new Audio(src);
-      audio.preload = "auto";
-      audio.volume = VOLUME;
-      return audio;
-    });
-  }
-  return players;
+function audioContext(): AudioContext {
+  if (!context) context = new AudioContext();
+  return context;
 }
 
-/** Plays one of the owl calls, never the same one twice in a row. */
+function loadBuffers(): Promise<void> {
+  if (buffers.length === SOURCES.length) return Promise.resolve();
+  if (loading) return loading;
+
+  const ctx = audioContext();
+  loading = Promise.all(
+    SOURCES.map(async (src) => {
+      const response = await fetch(src);
+      const data = await response.arrayBuffer();
+      return ctx.decodeAudioData(data);
+    }),
+  )
+    .then((decoded) => {
+      buffers = decoded;
+    })
+    .catch(() => {
+      buffers = [];
+    });
+
+  return loading;
+}
+
+/** Calls back once the audio graph is ready. Runs only on a user gesture. */
+export function primeNewMailSound(): void {
+  if (primed) return;
+  primed = true;
+  const ctx = audioContext();
+  void ctx.resume().catch(() => undefined);
+  void loadBuffers();
+}
+
 export function playNewMailSound(): void {
   const now = Date.now();
   if (now - lastPlayedAt < MIN_GAP_MS) return;
   lastPlayedAt = now;
 
-  const items = pool();
-  let index = Math.floor(Math.random() * items.length);
-  if (items.length > 1 && index === lastIndex) {
-    index = (index + 1) % items.length;
-  }
-  lastIndex = index;
+  void (async () => {
+    await loadBuffers();
+    if (buffers.length === 0) return;
 
-  const audio = items[index];
-  try {
-    audio.currentTime = 0;
-  } catch {
-    // Not seekable yet — play() will still start it from the top.
-  }
-  void audio.play().catch(() => undefined);
-}
+    const ctx = audioContext();
+    await ctx.resume().catch(() => undefined);
 
-/**
- * Web views block sound until the user interacts with the document once.
- * Called from the first click or key press so later chimes are not swallowed.
- * Everything is muted (`muted`, not just volume 0), so priming is inaudible.
- */
-export function primeNewMailSound(): void {
-  if (primed) return;
-  primed = true;
-  for (const audio of pool()) {
-    audio.muted = true;
-    void audio
-      .play()
-      .then(() => {
-        audio.pause();
-        audio.currentTime = 0;
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        audio.muted = false;
-      });
-  }
+    let index = Math.floor(Math.random() * buffers.length);
+    if (buffers.length > 1 && index === lastIndex) {
+      index = (index + 1) % buffers.length;
+    }
+    lastIndex = index;
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffers[index];
+    const gain = ctx.createGain();
+    gain.gain.value = VOLUME;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.start();
+  })();
 }
