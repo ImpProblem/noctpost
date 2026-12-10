@@ -1,5 +1,10 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { AddAccountDialog } from "./components/AddAccountDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
@@ -57,7 +62,24 @@ export default function App() {
           .getState()
           .folders.filter((folder) => folder.kind === "inbox")
           .reduce((sum, folder) => sum + folder.unread, 0);
-        if (after > before) state.pushToast("Новое письмо");
+        if (after > before) {
+          state.pushToast("Новое письмо");
+          const fresh = useMail
+            .getState()
+            .threads.find((thread) => thread.unread);
+          if (fresh) {
+            void (async () => {
+              let granted = await isPermissionGranted();
+              if (!granted) granted = (await requestPermission()) === "granted";
+              if (granted) {
+                sendNotification({
+                  title: fresh.participants[0]?.name || fresh.participants[0]?.email || "noctpost",
+                  body: fresh.subject,
+                });
+              }
+            })();
+          }
+        }
       }, 700);
     }).then((fn) => {
       unlisten = fn;
