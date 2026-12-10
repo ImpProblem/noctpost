@@ -372,3 +372,14 @@ pub struct NewRule {
     pub value: String,
     pub action: String,
 }
+
+/// A person harvested from correspondence, used for autocomplete.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonSuggestion {
+    pub email: String,
+    pub name: String,
+    pub sent: i64,
+    pub received: i64,
+    pub last_seen: i64,
+}

@@ -2286,3 +2286,14 @@ html.platform-mac .sidebar {
 .toast-layer {
   pointer-events: none;
 }
+
+.composer-toggle {
+  align-self: flex-start;
+  margin: 2px 0 0 64px;
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+.composer-toggle:hover {
+  color: var(--text-2);
+}

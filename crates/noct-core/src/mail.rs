@@ -541,3 +541,31 @@ pub fn set_seen(
     session.logout().ok();
     Ok(())
 }
+
+/// Sets or clears the \Flagged (star) flag on the server.
+pub fn set_flagged(
+    account: &Account,
+    password: &str,
+    mailbox: &str,
+    uids: &[u32],
+    flagged: bool,
+) -> Result<()> {
+    if uids.is_empty() || mailbox.is_empty() {
+        return Ok(());
+    }
+    let mut session = open_session(account, password)?;
+    session.select(mailbox).context("выбор папки для флагов")?;
+    let set = uids
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let operation = if flagged {
+        "+FLAGS (\\Flagged)"
+    } else {
+        "-FLAGS (\\Flagged)"
+    };
+    session.uid_store(&set, operation)?;
+    session.logout().ok();
+    Ok(())
+}

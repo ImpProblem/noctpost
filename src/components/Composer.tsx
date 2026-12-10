@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { isTauri } from "../lib/api";
+import { api, isTauri } from "../lib/api";
+import type { PersonSuggestion } from "../types";
 import { useMail } from "../state/store";
 import { Icon } from "./Icon";
 
@@ -22,6 +23,17 @@ export function Composer() {
   const toRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const open = draft !== null;
+  const [suggestions, setSuggestions] = useState<PersonSuggestion[]>([]);
+  const [showBcc, setShowBcc] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setShowBcc(false);
+    void api
+      .suggestPeople("", 100)
+      .then(setSuggestions)
+      .catch(() => setSuggestions([]));
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -100,6 +112,7 @@ export function Composer() {
             <span>Кому</span>
             <input
               ref={toRef}
+              list="people-suggest"
               value={draft.to}
               onChange={(e) => update({ to: e.target.value })}
               placeholder="name@example.com, second@example.com"
@@ -110,12 +123,42 @@ export function Composer() {
           <label className="composer-line">
             <span>Копия</span>
             <input
+              list="people-suggest"
               value={draft.cc}
               onChange={(e) => update({ cc: e.target.value })}
               placeholder="необязательно"
               spellCheck={false}
             />
           </label>
+
+          {showBcc ? (
+            <label className="composer-line">
+              <span>Скрытая</span>
+              <input
+                list="people-suggest"
+                value={draft.bcc}
+                onChange={(e) => update({ bcc: e.target.value })}
+                placeholder="скрытая копия"
+                spellCheck={false}
+              />
+            </label>
+          ) : (
+            <button
+              type="button"
+              className="composer-toggle"
+              onClick={() => setShowBcc(true)}
+            >
+              + Скрытая копия
+            </button>
+          )}
+
+          <datalist id="people-suggest">
+            {suggestions.map((person) => (
+              <option key={person.email} value={person.email}>
+                {person.name || person.email}
+              </option>
+            ))}
+          </datalist>
 
           <label className="composer-line">
             <span>Тема</span>

@@ -25,6 +25,7 @@ export interface ComposerDraft {
   threadId?: string;
   to: string;
   cc: string;
+  bcc: string;
   subject: string;
   body: string;
   sending: boolean;
@@ -347,6 +348,7 @@ export const useMail = create<MailState>((set, get) => {
         accountId,
         to: "",
         cc: "",
+        bcc: "",
         subject: "",
         body: "",
         sending: false,
@@ -416,7 +418,7 @@ export const useMail = create<MailState>((set, get) => {
             accountId: snapshot.accountId,
             to,
             cc: splitAddresses(snapshot.cc),
-            bcc: [],
+            bcc: splitAddresses(snapshot.bcc),
             subject: snapshot.subject,
             body: snapshot.body,
             threadId: snapshot.threadId,

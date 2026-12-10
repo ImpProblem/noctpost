@@ -172,3 +172,11 @@ export interface NewRule {
   value: string;
   action: string;
 }
+
+export interface PersonSuggestion {
+  email: string;
+  name: string;
+  sent: number;
+  received: number;
+  lastSeen: number;
+}

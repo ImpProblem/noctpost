@@ -94,6 +94,14 @@ CREATE TABLE IF NOT EXISTS attachments (
 
 CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id);
 
+CREATE TABLE IF NOT EXISTS people (
+    email     TEXT PRIMARY KEY,
+    name      TEXT NOT NULL DEFAULT '',
+    sent      INTEGER NOT NULL DEFAULT 0,
+    received  INTEGER NOT NULL DEFAULT 0,
+    last_seen INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS rules (
     id         TEXT PRIMARY KEY,
     account_id TEXT,
@@ -799,6 +807,16 @@ impl Store {
             ],
         )?;
 
+        let now = incoming.date;
+        tx.execute(
+            "INSERT INTO people(email, name, received, sent, last_seen) VALUES (?1, ?2, 1, 0, ?3) \
+             ON CONFLICT(email) DO UPDATE SET \
+             name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE people.name END, \
+             received = people.received + 1, \
+             last_seen = MAX(people.last_seen, excluded.last_seen)",
+            params![incoming.from.email, incoming.from.name, now],
+        )?;
+
         tx.execute(
             "DELETE FROM attachments WHERE message_id = ?1",
             params![incoming.id],
@@ -941,6 +959,15 @@ impl Store {
             ],
         )?;
 
+        for person in input.to.iter().chain(input.cc.iter()) {
+            tx.execute(
+                "INSERT INTO people(email, name, sent, received, last_seen) VALUES (?1, '', 1, 0, ?2) \
+                 ON CONFLICT(email) DO UPDATE SET sent = people.sent + 1, \
+                 last_seen = MAX(people.last_seen, excluded.last_seen)",
+                params![person, now_ms],
+            )?;
+        }
+
         for (index, path) in input.attachments.iter().enumerate() {
             let data = std::fs::read(path)?;
             let filename = std::path::Path::new(path)
@@ -966,6 +993,29 @@ impl Store {
         refresh_thread(&tx, &thread_id)?;
         tx.commit()?;
         Ok(thread_id)
+    }
+
+    /// Autocomplete for the composer: people you write to or hear from.
+    pub fn suggest_people(&self, query: &str, limit: i64) -> Result<Vec<PersonSuggestion>> {
+        let conn = self.lock();
+        let like = format!("%{}%", query.trim().to_lowercase());
+        let mut stmt = conn.prepare(
+            "SELECT email, name, sent, received, last_seen FROM people \
+             WHERE ?1 = '%%' OR ulower(email) LIKE ?1 OR ulower(name) LIKE ?1 \
+             ORDER BY (sent * 2 + received) DESC, last_seen DESC LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![like, limit.max(1)], |r| {
+                Ok(PersonSuggestion {
+                    email: r.get(0)?,
+                    name: r.get(1)?,
+                    sent: r.get(2)?,
+                    received: r.get(3)?,
+                    last_seen: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     pub fn list_rules(&self) -> Result<Vec<Rule>> {

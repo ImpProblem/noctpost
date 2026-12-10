@@ -10,6 +10,7 @@ import type {
   NewRule,
   OutgoingMessage,
   Person,
+  PersonSuggestion,
   Rule,
   SearchHit,
   ThreadDetail,
@@ -324,6 +325,39 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       for (const id of a.threadIds as string[]) snoozeMap.delete(id);
       result = null;
       break;
+    case "suggest_people": {
+      const query = String(a.query ?? "").trim().toLowerCase();
+      const people = new Map<string, PersonSuggestion>();
+      const add = (person: Person, sent: boolean, date: number) => {
+        if (!person.email) return;
+        const current =
+          people.get(person.email) ??
+          ({ email: person.email, name: "", sent: 0, received: 0, lastSeen: 0 } as PersonSuggestion);
+        if (person.name && !current.name) current.name = person.name;
+        if (sent) current.sent += 1;
+        else current.received += 1;
+        current.lastSeen = Math.max(current.lastSeen, date);
+        people.set(person.email, current);
+      };
+      for (const message of messages) {
+        const date = dateMs(message.date);
+        add(message.from, false, date);
+        for (const person of message.to ?? []) add(person, true, date);
+        for (const person of message.cc ?? []) add(person, true, date);
+      }
+      const all = Array.from(people.values());
+      const filtered = query
+        ? all.filter(
+            (p) =>
+              p.email.toLowerCase().includes(query) ||
+              p.name.toLowerCase().includes(query),
+          )
+        : all;
+      result = filtered
+        .sort((x, y) => y.sent * 2 + y.received - (x.sent * 2 + x.received))
+        .slice(0, (a.limit as number) ?? 100);
+      break;
+    }
     case "list_rules":
       result = mockRules.map((rule) => ({ ...rule }));
       break;

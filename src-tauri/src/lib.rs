@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use noct_core::{
     Account, Bootstrap, NewAccount, NewRule, OutgoingMessage, Rule, SearchHit, Store, SyncReport,
-    ThreadDetail, ThreadFilter, ThreadSummary,
+    PersonSuggestion, ThreadDetail, ThreadFilter, ThreadSummary,
 };
 use tauri::{Emitter, Manager, State};
 
@@ -123,7 +123,7 @@ fn secret_entry(email: &str) -> Result<keyring::Entry, String> {
 
 /// Best-effort: mirror the local read state to the server so other clients
 /// (and the next sync) agree with us.
-fn push_seen_flags(store: Arc<Store>, thread_ids: Vec<String>, read: bool) {
+fn push_flags(store: Arc<Store>, thread_ids: Vec<String>, kind: FlagKind, value: bool) {
     std::thread::spawn(move || {
         let refs = match store.message_refs(&thread_ids) {
             Ok(refs) => refs,
@@ -144,9 +144,20 @@ fn push_seen_flags(store: Arc<Store>, thread_ids: Vec<String>, read: bool) {
             let Ok(password) = password_for(&account.email) else {
                 continue;
             };
-            let _ = noct_core::mail::set_seen(&account, &password, &mailbox, &uids, read);
+            let _ = match kind {
+                FlagKind::Seen => noct_core::mail::set_seen(&account, &password, &mailbox, &uids, value),
+                FlagKind::Flagged => {
+                    noct_core::mail::set_flagged(&account, &password, &mailbox, &uids, value)
+                }
+            };
         }
     });
+}
+
+#[derive(Clone, Copy)]
+enum FlagKind {
+    Seen,
+    Flagged,
 }
 
 #[tauri::command]
@@ -192,7 +203,7 @@ async fn set_thread_read(
         .store
         .set_thread_read(&thread_id, read)
         .map_err(err)?;
-    push_seen_flags(state.store.clone(), vec![thread_id], read);
+    push_flags(state.store.clone(), vec![thread_id], FlagKind::Seen, read);
     Ok(())
 }
 
@@ -206,7 +217,7 @@ async fn set_threads_read(
         .store
         .set_threads_read(&thread_ids, read)
         .map_err(err)?;
-    push_seen_flags(state.store.clone(), thread_ids, read);
+    push_flags(state.store.clone(), thread_ids, FlagKind::Seen, read);
     Ok(())
 }
 
@@ -219,7 +230,9 @@ async fn star_threads(
     state
         .store
         .star_threads(&thread_ids, starred)
-        .map_err(err)
+        .map_err(err)?;
+    push_flags(state.store.clone(), thread_ids, FlagKind::Flagged, starred);
+    Ok(())
 }
 
 #[tauri::command]
@@ -454,6 +467,19 @@ async fn remove_account(state: State<'_, AppState>, account_id: String) -> Resul
     Ok(())
 }
 
+
+#[tauri::command]
+async fn suggest_people(
+    state: State<'_, AppState>,
+    query: String,
+    limit: Option<i64>,
+) -> Result<Vec<PersonSuggestion>, String> {
+    state
+        .store
+        .suggest_people(&query, limit.unwrap_or(100))
+        .map_err(err)
+}
+
 /// Kept for the composer milestone: this is where a real SMTP submission will
 /// live. For now it only validates and echoes the draft back.
 #[tauri::command]
@@ -547,6 +573,7 @@ pub fn run() {
             unread_total,
             add_account,
             remove_account,
+            suggest_people,
             sync_all,
             sync_account,
             send_message,

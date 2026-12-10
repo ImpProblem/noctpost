@@ -7,6 +7,7 @@ import type {
   NewRule,
   Rule,
   OutgoingMessage,
+  PersonSuggestion,
   SearchHit,
   SyncReport,
   ThreadDetail,
@@ -43,6 +44,8 @@ export const api = {
     call<null>("snooze_threads", { threadIds, until }),
   unsnoozeThreads: (threadIds: string[]) => call<null>("unsnooze_threads", { threadIds }),
   sendMessage: (input: OutgoingMessage) => call<string>("send_message", { input }),
+  suggestPeople: (query: string, limit = 100) =>
+    call<PersonSuggestion[]>("suggest_people", { query, limit }),
   saveAttachment: (attachmentId: string, path: string) =>
     call<null>("save_attachment", { attachmentId, path }),
   listRules: () => call<Rule[]>("list_rules"),
