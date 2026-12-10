@@ -21,6 +21,24 @@
 node scripts/bump-version.mjs 0.2.0
 ```
 
+## Обновления
+
+Сборка сама проверяет обновления через GitHub Releases
+(`https://github.com/ImpProblem/noctpost/releases/latest/download/latest.json`).
+Артефакты подписываются ключом Tauri (`~/.tauri/noctpost.key`), ключ и пароль
+лежат в секретах репозитория.
+
+Релиз:
+
+```bash
+node scripts/bump-version.mjs 0.2.2
+git commit -am "chore: release 0.2.2"
+git tag v0.2.2 && git push origin main v0.2.2
+```
+
+GitHub Actions соберёт `.app`, `.dmg`, `latest.json` и опубликует релиз; установленные
+копии увидят обновление сами.
+
 ## Запуск
 
 ```bash
