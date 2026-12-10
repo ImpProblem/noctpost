@@ -1,53 +1,67 @@
+import { useState } from "react";
 import { useMail } from "../state/store";
 import { Icon, type IconName } from "./Icon";
+
+const GLOBAL_VIEWS: Array<{ view: string; label: string; icon: IconName }> = [
+  { view: "unified", label: "Единый инбокс", icon: "inbox" },
+  { view: "snoozed", label: "Отложенные", icon: "clock" },
+  { view: "starred", label: "Избранное", icon: "star" },
+  { view: "drafts", label: "Черновики", icon: "file" },
+  { view: "sent", label: "Отправленные", icon: "send" },
+  { view: "archive", label: "Архив", icon: "archive" },
+  { view: "trash", label: "Корзина", icon: "trash" },
+];
+
+const ACCOUNT_VIEWS: Array<{ view: string; label: string; icon: IconName }> = [
+  { view: "unified", label: "Входящие", icon: "inbox" },
+  { view: "snoozed", label: "Отложенные", icon: "clock" },
+  { view: "starred", label: "Избранные", icon: "star" },
+  { view: "drafts", label: "Черновики", icon: "file" },
+  { view: "sent", label: "Отправленные", icon: "send" },
+  { view: "spam", label: "Спам", icon: "alert" },
+  { view: "archive", label: "Архив", icon: "archive" },
+  { view: "trash", label: "Корзина", icon: "trash" },
+];
 
 export function Sidebar() {
   const accounts = useMail((s) => s.accounts);
   const folders = useMail((s) => s.folders);
-  const threads = useMail((s) => s.threads);
+  const accountViews = useMail((s) => s.accountViews);
+  const snoozedCount = useMail((s) => s.snoozedCount);
   const view = useMail((s) => s.view);
   const accountId = useMail((s) => s.accountId);
   const setView = useMail((s) => s.setView);
   const setAddOpen = useMail((s) => s.setAddOpen);
 
-  const scoped = accountId ? accounts.filter((a) => a.id === accountId) : accounts;
-  const accountIds = new Set(scoped.map((a) => a.id));
+  /** Accounts start collapsed; the chevron reveals their folders. */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  const inboxUnread = folders
-    .filter((f) => f.kind === "inbox" && accountIds.has(f.accountId))
-    .reduce((sum, f) => sum + f.unread, 0);
+  const toggle = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
-  const starredCount = threads.filter((t) => t.starred).length;
-
-  const unreadInView = (kind: string) =>
+  const inboxUnread = (account?: string) =>
     folders
-      .filter((f) => f.kind === kind && accountIds.has(f.accountId))
+      .filter((f) => f.kind === "inbox" && (!account || f.accountId === account))
       .reduce((sum, f) => sum + f.unread, 0);
 
-  const Item = ({
-    id,
-    icon,
-    label,
-    count,
-    badge,
-  }: {
-    id: string;
-    icon: IconName;
-    label: string;
-    count?: number;
-    badge?: number;
-  }) => {
-    const active = view === id && !accountId;
-    return (
-      <button
-        className={`side-item${active ? " active" : ""}${(badge ?? 0) > 0 ? " unread" : ""}`}
-        onClick={() => void setView(id)}
-      >
-        <Icon name={icon} size={15} className="side-icon" />
-        <span>{label}</span>
-        {badge ? <span className="side-count">{badge}</span> : count ? <span className="side-count">{count}</span> : null}
-      </button>
-    );
+  const viewUnread = (account: string, name: string) =>
+    accountViews.find((v) => v.accountId === account && v.view === name)?.unread ?? 0;
+
+  const globalBadge = (name: string): number => {
+    if (name === "unified") return inboxUnread();
+    if (name === "snoozed") return snoozedCount;
+    if (name === "starred") {
+      return accountViews.filter((v) => v.view === "starred").reduce((s, v) => s + v.total, 0);
+    }
+    if (name === "drafts") {
+      return accountViews.filter((v) => v.view === "drafts").reduce((s, v) => s + v.unread, 0);
+    }
+    return 0;
   };
 
   return (
@@ -57,12 +71,21 @@ export function Sidebar() {
           <div className="side-label">
             <span>Почта</span>
           </div>
-          <Item id="unified" icon="inbox" label="Единый инбокс" badge={inboxUnread} />
-          <Item id="starred" icon="star" label="Избранное" count={starredCount} />
-          <Item id="drafts" icon="file" label="Черновики" badge={unreadInView("drafts")} />
-          <Item id="sent" icon="send" label="Отправленные" />
-          <Item id="archive" icon="archive" label="Архив" />
-          <Item id="trash" icon="trash" label="Корзина" />
+          {GLOBAL_VIEWS.map((item) => {
+            const badge = globalBadge(item.view);
+            const active = view === item.view && !accountId;
+            return (
+              <button
+                key={item.view}
+                className={`side-item${active ? " active" : ""}${badge > 0 ? " unread" : ""}`}
+                onClick={() => void setView(item.view)}
+              >
+                <Icon name={item.icon} size={15} className="side-icon" />
+                <span>{item.label}</span>
+                {badge > 0 && <span className="side-count">{badge}</span>}
+              </button>
+            );
+          })}
         </div>
 
         <div className="side-label">
@@ -78,46 +101,72 @@ export function Sidebar() {
         </div>
 
         {accounts.map((account) => {
-          const own = folders.filter(
-            (f) => f.accountId === account.id && (f.kind === "inbox" || f.kind === "custom"),
-          );
-          const isCurrentAccount = accountId === account.id && view === "unified";
+          const open = expanded.has(account.id);
+          const active = accountId === account.id;
           return (
-            <div key={account.id} className="side-section">
-              <button
-                className={`side-account${isCurrentAccount ? " active" : ""}`}
-                style={{
-                  width: "100%",
-                  background: isCurrentAccount ? "var(--active)" : "transparent",
-                  borderRadius: 7,
-                }}
-                onClick={() => void setView("unified", account.id)}
-                title={account.email}
-              >
-                <span className="side-account-dot" style={{ background: account.color }} />
-                <span className="side-account-text">
-                  <span className="side-account-name">{account.name}</span>
-                  <div className="side-account-email">{account.email}</div>
-                </span>
-              </button>
-              {own.map((folder) => (
+            <div key={account.id} className="side-account-block">
+              <div className={`side-account-row${active ? " active" : ""}`}>
                 <button
-                  key={folder.id}
-                  className={`side-item${view === folder.id ? " active" : ""}${
-                    folder.unread > 0 ? " unread" : ""
-                  }`}
-                  onClick={() => void setView(folder.id)}
-                  style={{ paddingLeft: 26 }}
+                  className="side-account-main"
+                  onClick={() => void setView("unified", account.id)}
+                  title={`Открыть ${account.name}`}
                 >
-                  <Icon
-                    name={folder.kind === "inbox" ? "inbox" : "file"}
-                    size={14}
-                    className="side-icon"
-                  />
-                  <span>{folder.name}</span>
-                  {folder.unread > 0 && <span className="side-count">{folder.unread}</span>}
+                  <span className="side-account-dot" style={{ background: account.color }} />
+                  <span className="side-account-text">
+                    <span className="side-account-name">{account.name}</span>
+                    <span className="side-account-email">{account.email}</span>
+                  </span>
                 </button>
-              ))}
+                <button
+                  className={`side-chevron${open ? " open" : ""}`}
+                  onClick={() => toggle(account.id)}
+                  title={open ? "Свернуть папки" : "Показать папки"}
+                  aria-expanded={open}
+                >
+                  <Icon name="chevron-right" size={13} />
+                </button>
+              </div>
+
+              {open && (
+                <div className="side-folders">
+                  {ACCOUNT_VIEWS.map((item) => {
+                    const badge =
+                      item.view === "unified"
+                        ? inboxUnread(account.id)
+                        : viewUnread(account.id, item.view);
+                    const itemActive = view === item.view && accountId === account.id;
+                    return (
+                      <button
+                        key={item.view}
+                        className={`side-item${itemActive ? " active" : ""}${
+                          badge > 0 ? " unread" : ""
+                        }`}
+                        onClick={() => void setView(item.view, account.id)}
+                      >
+                        <Icon name={item.icon} size={14} className="side-icon" />
+                        <span>{item.label}</span>
+                        {badge > 0 && <span className="side-count">{badge}</span>}
+                      </button>
+                    );
+                  })}
+
+                  {folders
+                    .filter((f) => f.accountId === account.id && f.kind === "custom")
+                    .map((folder) => (
+                      <button
+                        key={folder.id}
+                        className={`side-item${view === folder.id ? " active" : ""}${
+                          folder.unread > 0 ? " unread" : ""
+                        }`}
+                        onClick={() => void setView(folder.id)}
+                      >
+                        <Icon name="file" size={14} className="side-icon" />
+                        <span>{folder.name}</span>
+                        {folder.unread > 0 && <span className="side-count">{folder.unread}</span>}
+                      </button>
+                    ))}
+                </div>
+              )}
             </div>
           );
         })}

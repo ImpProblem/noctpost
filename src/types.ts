@@ -75,6 +75,8 @@ export interface ThreadSummary {
   starred: boolean;
   hasAttachments: boolean;
   messageCount: number;
+  /** Unix ms until the thread stays snoozed, 0 when not snoozed. */
+  snoozedUntil: number;
 }
 
 export interface Message {
@@ -106,9 +108,18 @@ export interface SearchHit {
   date: number;
 }
 
+export interface AccountViewCount {
+  accountId: string;
+  view: string;
+  unread: number;
+  total: number;
+}
+
 export interface Bootstrap {
   accounts: Account[];
   folders: Folder[];
+  snoozed: number;
+  accountViews: AccountViewCount[];
 }
 
 export interface ThreadFilter {

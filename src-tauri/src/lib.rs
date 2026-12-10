@@ -100,6 +100,26 @@ async fn move_threads(
 }
 
 #[tauri::command]
+async fn snooze_threads(
+    state: State<'_, AppState>,
+    thread_ids: Vec<String>,
+    until: i64,
+) -> Result<(), String> {
+    state
+        .store
+        .snooze_threads(&thread_ids, until)
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn unsnooze_threads(
+    state: State<'_, AppState>,
+    thread_ids: Vec<String>,
+) -> Result<(), String> {
+    state.store.unsnooze_threads(&thread_ids).map_err(err)
+}
+
+#[tauri::command]
 async fn toggle_star(state: State<'_, AppState>, thread_id: String) -> Result<bool, String> {
     state.store.toggle_star(&thread_id).map_err(err)
 }
@@ -253,6 +273,8 @@ pub fn run() {
             set_threads_read,
             star_threads,
             move_threads,
+            snooze_threads,
+            unsnooze_threads,
             toggle_star,
             move_thread,
             unread_total,

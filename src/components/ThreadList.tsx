@@ -9,6 +9,7 @@ import { Icon, StarIcon } from "./Icon";
 const TITLES: Record<string, string> = {
   unified: "Единый инбокс",
   starred: "Избранное",
+  snoozed: "Отложенные",
   sent: "Отправленные",
   drafts: "Черновики",
   archive: "Архив",
@@ -34,8 +35,10 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
   const toggleStar = useMail((s) => s.toggleStar);
   const toggleRead = useMail((s) => s.toggleRead);
   const archive = useMail((s) => s.archive);
+  const openSnooze = useMail((s) => s.openSnooze);
   const active = selectedId === thread.id;
-  const selected = selection.length > 1 && selection.includes(thread.id);
+  const inSelection = selection.includes(thread.id);
+  const selected = inSelection;
 
   return (
     <div
@@ -53,21 +56,34 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
       tabIndex={-1}
       aria-selected={selected}
     >
-      <div
-        className="row-avatar"
-        style={{ background: avatarColor(thread.participants[0]?.email ?? thread.accountColor) }}
+      <button
+        type="button"
+        className={`row-avatar-btn${inSelection ? " checked" : ""}`}
+        title={inSelection ? "Снять выделение" : "Выбрать письмо (Shift — диапазон)"}
+        onClick={(event) => {
+          event.stopPropagation();
+          void clickThread(thread.id, event.shiftKey ? "range" : "toggle");
+        }}
       >
-        {initials(
-          thread.participants[0]?.name ?? "",
-          thread.participants[0]?.email ?? "?",
-        )}
-      </div>
+        <span
+          className="row-avatar"
+          style={{ background: avatarColor(thread.participants[0]?.email ?? thread.accountColor) }}
+        >
+          {initials(thread.participants[0]?.name ?? "", thread.participants[0]?.email ?? "?")}
+        </span>
+        <span className="row-avatar-check">
+          <Icon name="check" size={12} />
+        </span>
+      </button>
 
       <div className="row-main">
         <div className="row-top">
           <span className="row-sender">{threadSender(thread)}</span>
           {thread.hasAttachments && (
             <Icon name="paperclip" size={11} style={{ color: "var(--text-4)", flex: "none" }} />
+          )}
+          {thread.snoozedUntil > Date.now() && (
+            <Icon name="clock" size={11} style={{ color: "var(--accent)", flex: "none" }} />
           )}
           {thread.labels.slice(0, 1).map((label) => (
             <span key={label} className="label-chip">
@@ -97,6 +113,13 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
           onClick={() => void toggleRead(thread.id)}
         >
           <Icon name={thread.unread ? "check" : "inbox"} size={13} />
+        </button>
+        <button
+          className="icon-btn"
+          title="Отложить (L)"
+          onClick={() => openSnooze([thread.id])}
+        >
+          <Icon name="clock" size={13} />
         </button>
         <button
           className="icon-btn"
@@ -183,7 +206,7 @@ export function ThreadList() {
         </div>
       </header>
 
-      {selection.length > 1 ? (
+      {selection.length > 0 ? (
         <div className="bulk-bar">
           <span className="bulk-count">{selection.length} выбрано</span>
           <div className="bulk-actions">

@@ -6,6 +6,7 @@ import { LogoMark } from "./components/Icon";
 import { Rail } from "./components/Rail";
 import { Reader } from "./components/Reader";
 import { Sidebar } from "./components/Sidebar";
+import { SnoozeDialog } from "./components/SnoozeDialog";
 import { StatusBar } from "./components/StatusBar";
 import { ThreadList } from "./components/ThreadList";
 import { TitleBar } from "./components/TitleBar";
@@ -64,6 +65,7 @@ export default function App() {
       <StatusBar />
       <CommandPalette />
       <AddAccountDialog />
+      <SnoozeDialog />
       <Toasts />
     </div>
   );

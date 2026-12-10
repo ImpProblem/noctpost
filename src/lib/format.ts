@@ -76,6 +76,17 @@ export function displayName(person: { name: string; email: string }): string {
   return person.name?.trim() || person.email.split("@")[0];
 }
 
+/** "сегодня в 15:00", "завтра в 09:00", "12 дек в 10:00" */
+export function formatSnooze(ms: number): string {
+  const date = new Date(ms);
+  const now = new Date();
+  const time = date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const dayDiff = Math.round((startOfDay(date) - startOfDay(now)) / 86_400_000);
+  if (dayDiff === 0) return `сегодня в ${time}`;
+  if (dayDiff === 1) return `завтра в ${time}`;
+  return `${date.getDate()} ${MONTHS[date.getMonth()]} в ${time}`;
+}
+
 /** "Алина, Максим" or "Алина +3" for the reader header. */
 export function participantLine(
   people: Array<{ name: string; email: string }>,

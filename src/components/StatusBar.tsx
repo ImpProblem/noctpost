@@ -27,6 +27,9 @@ export function StatusBar() {
           <kbd>E</kbd> архив
         </span>
         <span>
+          <kbd>L</kbd> отложить
+        </span>
+        <span>
           <kbd>S</kbd> избранное
         </span>
         <span>

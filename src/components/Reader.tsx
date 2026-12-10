@@ -16,6 +16,7 @@ export function Reader() {
   const archive = useMail((s) => s.archive);
   const toggleStar = useMail((s) => s.toggleStar);
   const step = useMail((s) => s.step);
+  const openSnooze = useMail((s) => s.openSnooze);
 
   if (!detail) {
     return (
@@ -95,8 +96,8 @@ export function Reader() {
         </button>
         <button
           className="action icon-only"
-          title="Отложить (H)"
-          onClick={() => pushToast("Отложить — скоро")}
+          title="Отложить (L)"
+          onClick={() => openSnooze([thread.id])}
         >
           <Icon name="clock" size={15} />
         </button>

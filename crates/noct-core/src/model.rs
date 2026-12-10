@@ -158,6 +158,8 @@ pub struct ThreadSummary {
     pub starred: bool,
     pub has_attachments: bool,
     pub message_count: i64,
+    /// Unix ms while the thread is snoozed, 0 when it is not.
+    pub snoozed_until: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -197,12 +199,26 @@ pub struct SearchHit {
     pub date: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountViewCount {
+    pub account_id: String,
+    pub view: String,
+    pub unread: i64,
+    pub total: i64,
+}
+
 /// Everything the shell needs on first paint.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bootstrap {
     pub accounts: Vec<Account>,
     pub folders: Vec<Folder>,
+    /// How many threads are hidden until a later time.
+    pub snoozed: i64,
+    /// Counters for `starred`, `snoozed`, `drafts`, `sent`, `spam`, `archive`,
+    /// `trash` per account, so every sidebar row can show its own badge.
+    pub account_views: Vec<AccountViewCount>,
 }
 
 /// Pane selection coming from the UI.

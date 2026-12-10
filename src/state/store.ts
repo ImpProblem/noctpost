@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
-import type { Account, Folder, ThreadDetail, ThreadSummary } from "../types";
+import { formatSnooze } from "../lib/format";
+import type { Account, AccountViewCount, Folder, ThreadDetail, ThreadSummary } from "../types";
 
 export interface Toast {
   id: number;
@@ -28,6 +29,14 @@ interface MailState {
   paletteOpen: boolean;
   addOpen: boolean;
   syncing: boolean;
+  snoozedCount: number;
+  accountViews: AccountViewCount[];
+  snoozeOpen: boolean;
+  snoozeTargets: string[];
+  openSnooze: (ids?: string[]) => void;
+  closeSnooze: () => void;
+  applySnooze: (until: number) => Promise<void>;
+  unsnoozeNow: (ids?: string[]) => Promise<void>;
   toasts: Toast[];
   init: () => Promise<void>;
   reload: () => Promise<void>;
@@ -90,7 +99,7 @@ export const useMail = create<MailState>((set, get) => {
   };
 
   const selectSingle = async (id: string) => {
-    set({ selection: [id], selectionAnchor: id });
+    set({ selection: [], selectionAnchor: id });
     await get().select(id);
   };
 
@@ -111,11 +120,20 @@ export const useMail = create<MailState>((set, get) => {
     paletteOpen: false,
     addOpen: false,
     syncing: false,
+    snoozedCount: 0,
+    accountViews: [],
+    snoozeOpen: false,
+    snoozeTargets: [],
     toasts: [],
 
     init: async () => {
       const boot = await api.bootstrap();
-      set({ accounts: boot.accounts, folders: boot.folders });
+      set({
+        accounts: boot.accounts,
+        folders: boot.folders,
+        snoozedCount: boot.snoozed,
+        accountViews: boot.accountViews,
+      });
       const threads = await loadThreads();
       set({ ready: true });
       if (threads[0]) await selectSingle(threads[0].id);
@@ -124,7 +142,12 @@ export const useMail = create<MailState>((set, get) => {
 
     reload: async () => {
       const boot = await api.bootstrap();
-      set({ accounts: boot.accounts, folders: boot.folders });
+      set({
+        accounts: boot.accounts,
+        folders: boot.folders,
+        snoozedCount: boot.snoozed,
+        accountViews: boot.accountViews,
+      });
       await loadThreads();
     },
 
@@ -149,6 +172,63 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     setAddOpen: (open) => set({ addOpen: open }),
+
+    openSnooze: (ids) => {
+      const state = get();
+      const explicit = (ids ?? []).filter(Boolean);
+      const targets = explicit.length
+        ? explicit
+        : state.selection.length > 1
+          ? state.selection
+          : state.selectedId
+            ? [state.selectedId]
+            : [];
+      if (targets.length === 0) return;
+      set({ snoozeOpen: true, snoozeTargets: targets });
+    },
+
+    closeSnooze: () => set({ snoozeOpen: false, snoozeTargets: [] }),
+
+    applySnooze: async (until) => {
+      const ids = get().snoozeTargets;
+      if (ids.length === 0) return;
+      await api.snoozeThreads(ids, until);
+      set({
+        snoozeOpen: false,
+        snoozeTargets: [],
+        selection: [],
+        selectionAnchor: null,
+        selectedId: null,
+        detail: null,
+      });
+      await get().reload();
+      get().pushToast(`Отложено до ${formatSnooze(until)}`);
+    },
+
+    unsnoozeNow: async (ids) => {
+      const state = get();
+      const targets = ids?.length
+        ? ids
+        : state.snoozeTargets.length > 0
+          ? state.snoozeTargets
+          : state.selection.length > 0
+            ? state.selection
+            : state.selectedId
+              ? [state.selectedId]
+              : [];
+      if (targets.length === 0) return;
+      await api.unsnoozeThreads(targets);
+      set({
+        snoozeOpen: false,
+        snoozeTargets: [],
+        selection: [],
+        selectionAnchor: null,
+        selectedId: null,
+        detail: null,
+      });
+      await get().reload();
+      get().pushToast("Возвращено в инбокс");
+    },
 
     setView: async (view, accountId = null) => {
       set({
@@ -194,7 +274,12 @@ export const useMail = create<MailState>((set, get) => {
               : s.detail,
         }));
         const boot = await api.bootstrap();
-        set({ accounts: boot.accounts, folders: boot.folders });
+        set({
+          accounts: boot.accounts,
+          folders: boot.folders,
+          snoozedCount: boot.snoozed,
+          accountViews: boot.accountViews,
+        });
       }
     },
 
@@ -353,7 +438,7 @@ export const useMail = create<MailState>((set, get) => {
       const next = Math.min(threads.length - 1, Math.max(0, index + delta));
       const target = threads[next];
       if (target && target.id !== selectedId) {
-        set({ selection: [target.id], selectionAnchor: target.id });
+        set({ selection: [], selectionAnchor: target.id });
         void get().select(target.id);
       }
     },

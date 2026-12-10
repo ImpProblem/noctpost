@@ -99,6 +99,13 @@ const ICONS: Record<string, ReactNode> = {
   ),
   x: <path d="M18 6 6 18M6 6l12 12" />,
   filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
+  alert: (
+    <>
+      <path d="M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z" />
+      <path d="M12 8v5" />
+      <circle cx="12" cy="16.5" r="0.8" fill="currentColor" stroke="none" />
+    </>
+  ),
   keyboard: (
     <>
       <rect x="2" y="6" width="20" height="12" rx="2" />

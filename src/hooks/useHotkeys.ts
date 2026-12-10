@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import { useMail } from "../state/store";
 
 /**
- * Global keyboard layer. Everything that matters is reachable without a mouse:
- * j/k move, e archive, s star, u read/unread, / or ⌘K palette.
+ * Global keyboard layer. Letter shortcuts are matched by physical key
+ * (`event.code`), so they work with any keyboard layout — Russian included.
  */
 export function useHotkeys() {
   useEffect(() => {
@@ -16,38 +16,39 @@ export function useHotkeys() {
           target.tagName === "TEXTAREA" ||
           target.isContentEditable);
       const meta = event.metaKey || event.ctrlKey;
+      const code = event.code;
 
-      if (meta && event.key.toLowerCase() === "k") {
+      if (meta && code === "KeyK") {
         event.preventDefault();
         state.setPaletteOpen(!state.paletteOpen);
         return;
       }
-      if (meta && event.key.toLowerCase() === "r") {
+      if (meta && code === "KeyR") {
         event.preventDefault();
-        void state.reload();
+        void state.sync();
         return;
       }
-      if (typing || state.paletteOpen) return;
-      if (meta && event.key.toLowerCase() === "a") {
+      if (typing || state.paletteOpen || state.snoozeOpen) return;
+      if (meta && code === "KeyA") {
         event.preventDefault();
         state.selectAll();
         return;
       }
       if (meta || event.altKey) return;
 
-      switch (event.key) {
-        case "j":
+      switch (code) {
+        case "KeyJ":
           event.preventDefault();
           if (event.shiftKey) void state.extendSelection(1);
           else state.step(1);
           break;
-        case "k":
+        case "KeyK":
           event.preventDefault();
           if (event.shiftKey) void state.extendSelection(-1);
           else state.step(-1);
           break;
-        case "e":
-          if (state.selection.length > 1) {
+        case "KeyE":
+          if (state.selection.length > 0) {
             event.preventDefault();
             void state.bulk("archive");
           } else if (state.selectedId) {
@@ -55,8 +56,8 @@ export function useHotkeys() {
             void state.archive(state.selectedId);
           }
           break;
-        case "s":
-          if (state.selection.length > 1) {
+        case "KeyS":
+          if (state.selection.length > 0) {
             event.preventDefault();
             void state.bulk("star");
           } else if (state.selectedId) {
@@ -64,8 +65,8 @@ export function useHotkeys() {
             void state.toggleStar(state.selectedId);
           }
           break;
-        case "u":
-          if (state.selection.length > 1) {
+        case "KeyU":
+          if (state.selection.length > 0) {
             event.preventDefault();
             void state.bulk("read");
           } else if (state.selectedId) {
@@ -73,12 +74,16 @@ export function useHotkeys() {
             void state.toggleRead(state.selectedId);
           }
           break;
-        case "/":
+        case "KeyL":
+          event.preventDefault();
+          state.openSnooze();
+          break;
+        case "Slash":
           event.preventDefault();
           state.setPaletteOpen(true);
           break;
         case "Escape":
-          if (state.selection.length > 1) state.clearSelection();
+          if (state.selection.length > 0) state.clearSelection();
           else if (state.selectedId) state.select(null);
           break;
         default:

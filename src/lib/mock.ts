@@ -1,6 +1,7 @@
 import demo from "../../data/demo.json";
 import type {
   Account,
+  AccountViewCount,
   Bootstrap,
   Folder,
   FolderKind,
@@ -64,6 +65,7 @@ const messages = demo.messages as unknown as DemoMessage[];
 
 const readMap = new Map<string, boolean>();
 const threadOverrides = new Map<string, { folderId?: string; starred?: boolean }>();
+const snoozeMap = new Map<string, number>();
 
 function messagesOf(threadId: string): DemoMessage[] {
   return messages.filter((m) => m.threadId === threadId).sort((a, b) => dateMs(a.date) - dateMs(b.date));
@@ -104,10 +106,15 @@ function toSummary(thread: DemoThread): ThreadSummary {
     starred: threadOverrides.get(thread.id)?.starred ?? thread.starred ?? false,
     hasAttachments: msgs.some((m) => m.hasAttachments),
     messageCount: msgs.length,
+    snoozedUntil: snoozeMap.get(thread.id) ?? 0,
   };
 }
 
 function matchesView(summary: ThreadSummary, view: string): boolean {
+  const snoozed = summary.snoozedUntil > Date.now();
+  if (view === "snoozed") return snoozed;
+  if (snoozed) return false;
+
   switch (view) {
     case "unified":
       return summary.folderKind === "inbox";
@@ -131,11 +138,31 @@ function matchesView(summary: ThreadSummary, view: string): boolean {
 }
 
 function bootstrap(): Bootstrap {
+  const all = threads.map(toSummary);
   const withCounts = folders.map((f) => {
-    const items = threads.map(toSummary).filter((t) => t.folderId === f.id);
+    const items = all.filter((t) => t.folderId === f.id);
     return { ...f, total: items.length, unread: items.filter((t) => t.unread).length };
   });
-  return { accounts, folders: withCounts };
+
+  const accountViews: AccountViewCount[] = [];
+  for (const account of accounts) {
+    for (const view of ["starred", "snoozed", "drafts", "sent", "spam", "archive", "trash"]) {
+      const items = all.filter((t) => t.accountId === account.id && matchesView(t, view));
+      accountViews.push({
+        accountId: account.id,
+        view,
+        unread: items.filter((t) => t.unread).length,
+        total: items.length,
+      });
+    }
+  }
+
+  return {
+    accounts,
+    folders: withCounts,
+    snoozed: all.filter((t) => t.snoozedUntil > Date.now()).length,
+    accountViews,
+  };
 }
 
 function listThreads(filter: ThreadFilter): ThreadSummary[] {
@@ -243,6 +270,14 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     }
     case "move_threads":
       for (const id of a.threadIds as string[]) moveThread(id, a.targetKind as string);
+      result = null;
+      break;
+    case "snooze_threads":
+      for (const id of a.threadIds as string[]) snoozeMap.set(id, a.until as number);
+      result = null;
+      break;
+    case "unsnooze_threads":
+      for (const id of a.threadIds as string[]) snoozeMap.delete(id);
       result = null;
       break;
     case "toggle_star": {

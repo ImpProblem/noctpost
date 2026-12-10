@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS threads (
     unread          INTEGER NOT NULL DEFAULT 0,
     starred         INTEGER NOT NULL DEFAULT 0,
     has_attachments INTEGER NOT NULL DEFAULT 0,
-    message_count   INTEGER NOT NULL DEFAULT 1
+    message_count   INTEGER NOT NULL DEFAULT 1,
+    snoozed_until   INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -106,7 +107,10 @@ END;
 
 const THREAD_COLUMNS: &str = "t.id, t.account_id, a.color, t.folder_id, f.kind, t.subject, \
      t.snippet, t.participants, t.labels, t.last_message_at, t.unread, t.starred, \
-     t.has_attachments, t.message_count";
+     t.has_attachments, t.message_count, t.snoozed_until";
+
+/// Snoozed threads disappear from every normal view until this instant.
+const NOW_MS: &str = "(CAST(strftime('%s', 'now') AS INTEGER) * 1000)";
 
 const THREAD_FROM: &str = "FROM threads t \
      JOIN accounts a ON a.id = t.account_id \
@@ -248,12 +252,13 @@ impl Store {
             .query_map([], row_to_account)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        let mut folders_stmt = conn.prepare(
+        let mut folders_stmt = conn.prepare(&format!(
             "SELECT f.id, f.account_id, f.name, f.kind, f.position, \
                     COALESCE(SUM(t.unread), 0) AS unread, COUNT(t.id) AS total \
              FROM folders f LEFT JOIN threads t ON t.folder_id = f.id \
-             GROUP BY f.id ORDER BY f.account_id, f.position, f.name",
-        )?;
+                AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS}) \
+             GROUP BY f.id ORDER BY f.account_id, f.position, f.name"
+        ))?;
         let folders = folders_stmt
             .query_map([], |r| {
                 Ok(Folder {
@@ -268,7 +273,58 @@ impl Store {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
-        Ok(Bootstrap { accounts, folders })
+        let snoozed: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM threads WHERE snoozed_until > {NOW_MS}"),
+            [],
+            |r| r.get(0),
+        )?;
+
+        let views_sql = format!(
+            "SELECT t.account_id, 'starred', COALESCE(SUM(t.unread), 0), COUNT(*) \
+                 FROM threads t JOIN folders f ON f.id = t.folder_id \
+                 WHERE t.starred = 1 AND f.kind <> 'trash' AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS}) \
+                 GROUP BY t.account_id \
+             UNION ALL SELECT t.account_id, 'snoozed', COALESCE(SUM(t.unread), 0), COUNT(*) \
+                 FROM threads t WHERE t.snoozed_until > {NOW_MS} GROUP BY t.account_id \
+             UNION ALL SELECT t.account_id, 'drafts', COALESCE(SUM(t.unread), 0), COUNT(*) \
+                 FROM threads t JOIN folders f ON f.id = t.folder_id \
+                 WHERE f.kind = 'drafts' AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS}) \
+                 GROUP BY t.account_id \
+             UNION ALL SELECT t.account_id, 'sent', COALESCE(SUM(t.unread), 0), COUNT(*) \
+                 FROM threads t JOIN folders f ON f.id = t.folder_id \
+                 WHERE f.kind = 'sent' AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS}) \
+                 GROUP BY t.account_id \
+             UNION ALL SELECT t.account_id, 'spam', COALESCE(SUM(t.unread), 0), COUNT(*) \
+                 FROM threads t JOIN folders f ON f.id = t.folder_id \
+                 WHERE f.kind = 'spam' AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS}) \
+                 GROUP BY t.account_id \
+             UNION ALL SELECT t.account_id, 'archive', COALESCE(SUM(t.unread), 0), COUNT(*) \
+                 FROM threads t JOIN folders f ON f.id = t.folder_id \
+                 WHERE f.kind = 'archive' AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS}) \
+                 GROUP BY t.account_id \
+             UNION ALL SELECT t.account_id, 'trash', COALESCE(SUM(t.unread), 0), COUNT(*) \
+                 FROM threads t JOIN folders f ON f.id = t.folder_id \
+                 WHERE f.kind = 'trash' AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS}) \
+                 GROUP BY t.account_id"
+        );
+        let mut views_stmt = conn.prepare(&views_sql)?;
+        let account_views = views_stmt
+            .query_map([], |r| {
+                Ok(AccountViewCount {
+                    account_id: r.get(0)?,
+                    view: r.get(1)?,
+                    unread: r.get(2)?,
+                    total: r.get(3)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        Ok(Bootstrap {
+            accounts,
+            folders,
+            snoozed,
+            account_views,
+        })
     }
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
@@ -313,19 +369,43 @@ impl Store {
     pub fn list_threads(&self, filter: &ThreadFilter) -> Result<Vec<ThreadSummary>> {
         let mut sql = format!("SELECT {THREAD_COLUMNS} {THREAD_FROM} WHERE 1 = 1");
         let mut args: Vec<Value> = Vec::new();
+        let visible = format!(" AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS})");
 
         match filter.view.as_str() {
-            "unified" => sql.push_str(" AND f.kind = 'inbox'"),
-            "starred" => sql.push_str(" AND t.starred = 1 AND f.kind <> 'trash'"),
-            "sent" => sql.push_str(" AND f.kind = 'sent'"),
-            "drafts" => sql.push_str(" AND f.kind = 'drafts'"),
-            "archive" => sql.push_str(" AND f.kind = 'archive'"),
-            "trash" => sql.push_str(" AND f.kind = 'trash'"),
-            "spam" => sql.push_str(" AND f.kind = 'spam'"),
+            "unified" => {
+                sql.push_str(" AND f.kind = 'inbox'");
+                sql.push_str(&visible);
+            }
+            "snoozed" => sql.push_str(&format!(" AND t.snoozed_until > {NOW_MS}")),
+            "starred" => {
+                sql.push_str(" AND t.starred = 1 AND f.kind <> 'trash'");
+                sql.push_str(&visible);
+            }
+            "sent" => {
+                sql.push_str(" AND f.kind = 'sent'");
+                sql.push_str(&visible);
+            }
+            "drafts" => {
+                sql.push_str(" AND f.kind = 'drafts'");
+                sql.push_str(&visible);
+            }
+            "archive" => {
+                sql.push_str(" AND f.kind = 'archive'");
+                sql.push_str(&visible);
+            }
+            "trash" => {
+                sql.push_str(" AND f.kind = 'trash'");
+                sql.push_str(&visible);
+            }
+            "spam" => {
+                sql.push_str(" AND f.kind = 'spam'");
+                sql.push_str(&visible);
+            }
             "all" => {}
             _ => {
                 sql.push_str(" AND t.folder_id = ?");
                 args.push(Value::Text(filter.view.clone()));
+                sql.push_str(&visible);
             }
         }
 
@@ -657,11 +737,42 @@ impl Store {
         self.move_threads(&[thread_id.to_string()], target_kind)
     }
 
+    /// Hide threads from the inbox until `until_ms`, then they reappear on
+    /// their own: the views compare against the clock, no background job.
+    pub fn snooze_threads(&self, thread_ids: &[String], until_ms: i64) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for id in thread_ids {
+            tx.execute(
+                "UPDATE threads SET snoozed_until = ?2 WHERE id = ?1",
+                params![id, until_ms],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn unsnooze_threads(&self, thread_ids: &[String]) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for id in thread_ids {
+            tx.execute(
+                "UPDATE threads SET snoozed_until = 0 WHERE id = ?1",
+                params![id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn unread_total(&self) -> Result<i64> {
         let conn = self.lock();
         Ok(conn.query_row(
-            "SELECT COALESCE(SUM(unread), 0) FROM threads t \
-             JOIN folders f ON f.id = t.folder_id WHERE f.kind = 'inbox'",
+            &format!(
+                "SELECT COALESCE(SUM(unread), 0) FROM threads t \
+                 JOIN folders f ON f.id = t.folder_id WHERE f.kind = 'inbox' \
+                 AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS})"
+            ),
             [],
             |r| r.get(0),
         )?)
@@ -671,7 +782,7 @@ impl Store {
 /// Columns added after the first schema version. SQLite has no
 /// `ADD COLUMN IF NOT EXISTS`, so we check `table_info` first.
 fn migrate_columns(conn: &Connection) {
-    let additions: [(&str, &str, &str); 12] = [
+    let additions: [(&str, &str, &str); 13] = [
         ("accounts", "username", "TEXT NOT NULL DEFAULT ''"),
         ("accounts", "imap_host", "TEXT NOT NULL DEFAULT ''"),
         ("accounts", "imap_port", "INTEGER NOT NULL DEFAULT 993"),
@@ -681,6 +792,7 @@ fn migrate_columns(conn: &Connection) {
         ("accounts", "smtp_security", "TEXT NOT NULL DEFAULT 'tls'"),
         ("accounts", "last_sync_at", "INTEGER NOT NULL DEFAULT 0"),
         ("threads", "thread_key", "TEXT"),
+        ("threads", "snoozed_until", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "mailbox", "TEXT NOT NULL DEFAULT ''"),
         ("messages", "uid", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "message_id_header", "TEXT"),
@@ -823,6 +935,7 @@ fn row_to_thread(r: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         starred: r.get::<_, i64>(11)? != 0,
         has_attachments: r.get::<_, i64>(12)? != 0,
         message_count: r.get(13)?,
+        snoozed_until: r.get(14)?,
     })
 }
 
@@ -942,6 +1055,60 @@ mod tests {
         assert_eq!(threads.len(), 1);
         assert_eq!(threads[0].message_count, 2);
         assert_eq!(threads[0].snippet, "Письмо 2");
+    }
+
+    #[test]
+    fn snoozed_threads_leave_inbox_until_later() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let folder = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        store
+            .upsert_incoming(&IncomingMessage {
+                id: format!("{}:INBOX:1", account.id),
+                account_id: account.id.clone(),
+                folder_id: folder,
+                mailbox: "INBOX".to_string(),
+                uid: 1,
+                thread_key: "позже".to_string(),
+                subject: "Позже".to_string(),
+                from: Person::new("Анна", "anna@example.com"),
+                to: vec![],
+                cc: vec![],
+                body_text: "Отложи меня".to_string(),
+                body_html: None,
+                date: 1_700_000_000_000,
+                unread: true,
+                has_attachments: false,
+                message_id_header: None,
+            })
+            .unwrap();
+
+        let ids: Vec<String> = store
+            .list_threads(&ThreadFilter::inbox())
+            .unwrap()
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
+        assert_eq!(ids.len(), 1);
+
+        let until = chrono::Utc::now().timestamp_millis() + 3_600_000;
+        store.snooze_threads(&ids, until).unwrap();
+
+        assert!(store.list_threads(&ThreadFilter::inbox()).unwrap().is_empty());
+        let boot = store.bootstrap().unwrap();
+        assert_eq!(boot.snoozed, 1);
+        assert_eq!(boot.folders[0].total, 0);
+
+        let snoozed_filter = ThreadFilter {
+            view: "snoozed".to_string(),
+            ..ThreadFilter::inbox()
+        };
+        assert_eq!(store.list_threads(&snoozed_filter).unwrap().len(), 1);
+
+        store.unsnooze_threads(&ids).unwrap();
+        assert_eq!(store.list_threads(&ThreadFilter::inbox()).unwrap().len(), 1);
     }
 
     #[test]
