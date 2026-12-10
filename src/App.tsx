@@ -7,6 +7,7 @@ import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { LogoMark } from "./components/Icon";
 import { Rail } from "./components/Rail";
 import { Reader } from "./components/Reader";
+import { RulesDialog } from "./components/RulesDialog";
 import { Sidebar } from "./components/Sidebar";
 import { SnoozeDialog } from "./components/SnoozeDialog";
 import { StatusBar } from "./components/StatusBar";
@@ -99,6 +100,7 @@ export default function App() {
       <CommandPalette />
       <AddAccountDialog />
       <SnoozeDialog />
+      <RulesDialog />
       <Composer />
       <Toasts />
     </div>

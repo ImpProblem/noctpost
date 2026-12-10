@@ -344,3 +344,31 @@ impl SyncReport {
         }
     }
 }
+
+/// A simple auto-sort rule: one match field, one action.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rule {
+    pub id: String,
+    /// `None` means every account.
+    pub account_id: Option<String>,
+    pub name: String,
+    /// `from`, `subject` or `to`.
+    pub field: String,
+    pub value: String,
+    /// `archive`, `trash`, `read` or `star`.
+    pub action: String,
+    pub enabled: bool,
+    pub position: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewRule {
+    #[serde(default)]
+    pub account_id: Option<String>,
+    pub name: String,
+    pub field: String,
+    pub value: String,
+    pub action: String,
+}

@@ -7,8 +7,10 @@ import type {
   FolderKind,
   Message,
   NewAccountInput,
+  NewRule,
   OutgoingMessage,
   Person,
+  Rule,
   SearchHit,
   ThreadDetail,
   ThreadFilter,
@@ -70,6 +72,7 @@ const threadOverrides = new Map<
   { folderId?: string; starred?: boolean; archived?: boolean; trashed?: boolean }
 >();
 const snoozeMap = new Map<string, number>();
+const mockRules: Rule[] = [];
 
 function messagesOf(threadId: string): DemoMessage[] {
   return messages.filter((m) => m.threadId === threadId).sort((a, b) => dateMs(a.date) - dateMs(b.date));
@@ -321,6 +324,37 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       for (const id of a.threadIds as string[]) snoozeMap.delete(id);
       result = null;
       break;
+    case "list_rules":
+      result = mockRules.map((rule) => ({ ...rule }));
+      break;
+    case "add_rule": {
+      const input = a.input as NewRule;
+      const rule: Rule = {
+        id: `rule-${Date.now()}`,
+        accountId: input.accountId ?? null,
+        name: input.name,
+        field: input.field as Rule["field"],
+        value: input.value,
+        action: input.action as Rule["action"],
+        enabled: true,
+        position: mockRules.length + 1,
+      };
+      mockRules.push(rule);
+      result = rule;
+      break;
+    }
+    case "set_rule_enabled": {
+      const rule = mockRules.find((item) => item.id === a.ruleId);
+      if (rule) rule.enabled = a.enabled as boolean;
+      result = null;
+      break;
+    }
+    case "delete_rule": {
+      const index = mockRules.findIndex((item) => item.id === a.ruleId);
+      if (index >= 0) mockRules.splice(index, 1);
+      result = null;
+      break;
+    }
     case "send_message": {
       const input = a.input as OutgoingMessage;
       const account = accounts.find((acc) => acc.id === input.accountId) ?? accounts[0];

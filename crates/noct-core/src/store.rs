@@ -93,6 +93,23 @@ CREATE TABLE IF NOT EXISTS attachments (
 
 CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id);
 
+CREATE TABLE IF NOT EXISTS rules (
+    id         TEXT PRIMARY KEY,
+    account_id TEXT,
+    name       TEXT NOT NULL,
+    field      TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    position   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS folder_sync (
+    folder_id    TEXT PRIMARY KEY,
+    uid_validity INTEGER NOT NULL DEFAULT 0,
+    last_uid     INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     message_id UNINDEXED,
     thread_id UNINDEXED,
@@ -640,6 +657,12 @@ impl Store {
             )
             .optional()?;
 
+        let was_new: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM messages WHERE id = ?1",
+            params![incoming.id],
+            |r| r.get(0),
+        )?;
+
         let thread_id = match existing {
             Some(id) => {
                 tx.execute(
@@ -730,6 +753,11 @@ impl Store {
 
         refresh_thread(&tx, &thread_id)?;
         tx.commit()?;
+        drop(conn);
+
+        if was_new == 0 {
+            let _ = self.apply_rules(incoming, &thread_id);
+        }
         Ok(thread_id)
     }
 
@@ -866,6 +894,190 @@ impl Store {
         refresh_thread(&tx, &thread_id)?;
         tx.commit()?;
         Ok(thread_id)
+    }
+
+    pub fn list_rules(&self) -> Result<Vec<Rule>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, account_id, name, field, value, action, enabled, position \
+             FROM rules ORDER BY position, rowid",
+        )?;
+        let rules = stmt
+            .query_map([], |r| {
+                Ok(Rule {
+                    id: r.get(0)?,
+                    account_id: r.get(1)?,
+                    name: r.get(2)?,
+                    field: r.get(3)?,
+                    value: r.get(4)?,
+                    action: r.get(5)?,
+                    enabled: r.get::<_, i64>(6)? != 0,
+                    position: r.get(7)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rules)
+    }
+
+    pub fn add_rule(&self, input: &NewRule) -> Result<Rule> {
+        let conn = self.lock();
+        let position: i64 =
+            conn.query_row("SELECT COALESCE(MAX(position), 0) + 1 FROM rules", [], |r| r.get(0))?;
+        let id = format!("rule-{}", uuid::Uuid::new_v4());
+        conn.execute(
+            "INSERT INTO rules(id, account_id, name, field, value, action, enabled, position) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)",
+            params![
+                id,
+                input.account_id,
+                input.name.trim(),
+                input.field,
+                input.value.trim(),
+                input.action,
+                position
+            ],
+        )?;
+        Ok(Rule {
+            id,
+            account_id: input.account_id.clone(),
+            name: input.name.trim().to_string(),
+            field: input.field.clone(),
+            value: input.value.trim().to_string(),
+            action: input.action.clone(),
+            enabled: true,
+            position,
+        })
+    }
+
+    pub fn set_rule_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE rules SET enabled = ?2 WHERE id = ?1",
+            params![id, enabled as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_rule(&self, id: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute("DELETE FROM rules WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    /// Applies enabled rules to a freshly inserted message.
+    pub fn apply_rules(&self, incoming: &IncomingMessage, thread_id: &str) -> Result<usize> {
+        let rules = self.list_rules()?;
+        let mut applied = 0;
+
+        for rule in rules {
+            if !rule.enabled {
+                continue;
+            }
+            if let Some(account_id) = &rule.account_id {
+                if account_id != &incoming.account_id {
+                    continue;
+                }
+            }
+            let haystack = match rule.field.as_str() {
+                "from" => format!("{} {}", incoming.from.name, incoming.from.email),
+                "to" => incoming
+                    .to
+                    .iter()
+                    .chain(incoming.cc.iter())
+                    .map(|person| format!("{} {}", person.name, person.email))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                _ => incoming.subject.clone(),
+            };
+            if !haystack
+                .to_lowercase()
+                .contains(&rule.value.to_lowercase())
+            {
+                continue;
+            }
+
+            let conn = self.lock();
+            match rule.action.as_str() {
+                "archive" => {
+                    conn.execute(
+                        "UPDATE threads SET archived = 1, trashed = 0 WHERE id = ?1",
+                        params![thread_id],
+                    )?;
+                }
+                "trash" => {
+                    conn.execute(
+                        "UPDATE threads SET trashed = 1, archived = 0 WHERE id = ?1",
+                        params![thread_id],
+                    )?;
+                }
+                "read" => {
+                    conn.execute(
+                        "UPDATE threads SET unread = 0 WHERE id = ?1",
+                        params![thread_id],
+                    )?;
+                    conn.execute(
+                        "UPDATE messages SET unread = 0 WHERE thread_id = ?1",
+                        params![thread_id],
+                    )?;
+                }
+                "star" => {
+                    conn.execute(
+                        "UPDATE threads SET starred = 1 WHERE id = ?1",
+                        params![thread_id],
+                    )?;
+                }
+                _ => {}
+            }
+            applied += 1;
+        }
+
+        Ok(applied)
+    }
+
+    pub fn folder_sync(&self, folder_id: &str) -> Result<Option<(i64, i64)>> {
+        let conn = self.lock();
+        Ok(conn
+            .query_row(
+                "SELECT uid_validity, last_uid FROM folder_sync WHERE folder_id = ?1",
+                params![folder_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn set_folder_sync(&self, folder_id: &str, uid_validity: i64, last_uid: i64) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO folder_sync(folder_id, uid_validity, last_uid) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(folder_id) DO UPDATE SET uid_validity = excluded.uid_validity, \
+             last_uid = excluded.last_uid",
+            params![folder_id, uid_validity, last_uid],
+        )?;
+        Ok(())
+    }
+
+    /// (account_id, mailbox, uid) for messages of the given threads.
+    pub fn message_refs(&self, thread_ids: &[String]) -> Result<Vec<(String, String, i64)>> {
+        if thread_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock();
+        let placeholders = vec!["?"; thread_ids.len()].join(",");
+        let sql = format!(
+            "SELECT account_id, mailbox, uid FROM messages \
+             WHERE thread_id IN ({placeholders}) AND uid > 0 AND mailbox <> ''"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params_from_iter(thread_ids.iter()), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
     }
 
     /// Bytes of one stored attachment, for "save as".
@@ -1403,6 +1615,53 @@ mod tests {
         // Back to the inbox restores it.
         store.move_threads(&ids, "inbox").unwrap();
         assert_eq!(store.list_threads(&ThreadFilter::inbox()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rule_archives_new_mail() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let folder = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        store
+            .add_rule(&NewRule {
+                account_id: None,
+                name: "От Анны".to_string(),
+                field: "from".to_string(),
+                value: "anna".to_string(),
+                action: "archive".to_string(),
+            })
+            .unwrap();
+
+        store
+            .upsert_incoming(&IncomingMessage {
+                id: format!("{}:INBOX:11", account.id),
+                account_id: account.id.clone(),
+                folder_id: folder,
+                mailbox: "INBOX".to_string(),
+                uid: 11,
+                thread_key: "правило".to_string(),
+                subject: "Новое письмо".to_string(),
+                from: Person::new("Анна", "anna@example.com"),
+                to: vec![],
+                cc: vec![],
+                body_text: "Текст".to_string(),
+                body_html: None,
+                date: 1_700_000_000_000,
+                unread: true,
+                has_attachments: false,
+                message_id_header: None,
+                attachments: vec![],
+            })
+            .unwrap();
+
+        assert!(store.list_threads(&ThreadFilter::inbox()).unwrap().is_empty());
+        let archive_view = ThreadFilter {
+            view: "archive".to_string(),
+            ..ThreadFilter::inbox()
+        };
+        assert_eq!(store.list_threads(&archive_view).unwrap().len(), 1);
     }
 
     #[test]

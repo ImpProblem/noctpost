@@ -4,6 +4,8 @@ import type {
   Account,
   Bootstrap,
   NewAccountInput,
+  NewRule,
+  Rule,
   OutgoingMessage,
   SearchHit,
   SyncReport,
@@ -43,6 +45,11 @@ export const api = {
   sendMessage: (input: OutgoingMessage) => call<string>("send_message", { input }),
   saveAttachment: (attachmentId: string, path: string) =>
     call<null>("save_attachment", { attachmentId, path }),
+  listRules: () => call<Rule[]>("list_rules"),
+  addRule: (input: NewRule) => call<Rule>("add_rule", { input }),
+  setRuleEnabled: (ruleId: string, enabled: boolean) =>
+    call<null>("set_rule_enabled", { ruleId, enabled }),
+  deleteRule: (ruleId: string) => call<null>("delete_rule", { ruleId }),
   unreadTotal: () => call<number>("unread_total"),
   addAccount: (input: NewAccountInput) => call<Account>("add_account", { input }),
   syncAll: () => call<SyncReport[]>("sync_all"),

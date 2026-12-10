@@ -153,3 +153,22 @@ export interface ThreadFilter {
   limit: number;
   offset: number;
 }
+
+export interface Rule {
+  id: string;
+  accountId: string | null;
+  name: string;
+  field: "from" | "subject" | "to";
+  value: string;
+  action: "archive" | "trash" | "read" | "star";
+  enabled: boolean;
+  position: number;
+}
+
+export interface NewRule {
+  accountId: string | null;
+  name: string;
+  field: string;
+  value: string;
+  action: string;
+}

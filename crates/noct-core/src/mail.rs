@@ -99,14 +99,36 @@ pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<
     let mailbox = session.select("INBOX").context("выбор INBOX")?;
     let inbox_total = mailbox.exists as i64;
 
-    let mut uids: Vec<u32> = session
-        .uid_search("ALL")
-        .context("uid search")?
-        .into_iter()
-        .collect();
+    // Incremental: after the first pass we only ask for UIDs newer than the
+    // last one we stored, unless UIDVALIDITY changed (then everything is new).
+    let validity = mailbox.uid_validity.unwrap_or(0) as i64;
+    let stored = store.folder_sync(&inbox_folder)?;
+    let full = stored
+        .map(|(stored_validity, _)| stored_validity != validity || validity == 0)
+        .unwrap_or(true);
+    let previous_uid = stored.map(|(_, uid)| uid).unwrap_or(0) as u32;
+
+    let mut uids: Vec<u32> = if full {
+        session
+            .uid_search("ALL")
+            .context("uid search")?
+            .into_iter()
+            .collect()
+    } else {
+        session
+            .uid_search(&format!("UID {}:*", previous_uid.saturating_add(1)))
+            .unwrap_or_default()
+            .into_iter()
+            .collect()
+    };
     uids.sort_unstable();
-    let start = uids.len().saturating_sub(FETCH_WINDOW);
-    let uids = &uids[start..];
+    if full {
+        let start = uids.len().saturating_sub(FETCH_WINDOW);
+        uids = uids[start..].to_vec();
+    }
+
+    let newest_uid = uids.iter().copied().max().unwrap_or(previous_uid);
+    let uids = &uids[..];
 
     // 3. Fetch bodies in batches and store them.
     let mut fetched = 0i64;
@@ -146,7 +168,22 @@ pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<
         }
     }
 
+    if fetched > 0 {
+        eprintln!(
+            "sync {}: +{} (full={}, window={})",
+            account.email,
+            fetched,
+            full,
+            uids.len()
+        );
+    }
+
     session.logout().ok();
+    store.set_folder_sync(
+        &inbox_folder,
+        validity,
+        newest_uid.max(previous_uid) as i64,
+    )?;
     store.set_last_sync(&account.id, chrono::Utc::now().timestamp_millis())?;
 
     Ok(SyncReport {
@@ -427,6 +464,35 @@ pub fn wait_for_change(account: &Account, password: &str) -> Result<()> {
     let mut session = open_session(account, password)?;
     session.select("INBOX").context("выбор INBOX для IDLE")?;
     session.idle()?.wait_keepalive()?;
+    session.logout().ok();
+    Ok(())
+}
+
+/// Marks messages as seen/unseen on the server, so other clients agree with
+/// the local read state.
+pub fn set_seen(
+    account: &Account,
+    password: &str,
+    mailbox: &str,
+    uids: &[u32],
+    seen: bool,
+) -> Result<()> {
+    if uids.is_empty() || mailbox.is_empty() {
+        return Ok(());
+    }
+    let mut session = open_session(account, password)?;
+    session.select(mailbox).context("выбор папки для флагов")?;
+    let set = uids
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    let operation = if seen {
+        "+FLAGS (\\Seen)"
+    } else {
+        "-FLAGS (\\Seen)"
+    };
+    session.uid_store(&set, operation)?;
     session.logout().ok();
     Ok(())
 }

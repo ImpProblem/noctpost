@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use noct_core::{
-    Account, Bootstrap, NewAccount, OutgoingMessage, SearchHit, Store, SyncReport, ThreadDetail,
-    ThreadFilter, ThreadSummary,
+    Account, Bootstrap, NewAccount, NewRule, OutgoingMessage, Rule, SearchHit, Store, SyncReport,
+    ThreadDetail, ThreadFilter, ThreadSummary,
 };
 use tauri::{Emitter, Manager, State};
 
@@ -75,6 +75,35 @@ fn secret_entry(email: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(KEYCHAIN_SERVICE, email).map_err(err)
 }
 
+
+/// Best-effort: mirror the local read state to the server so other clients
+/// (and the next sync) agree with us.
+fn push_seen_flags(store: Arc<Store>, thread_ids: Vec<String>, read: bool) {
+    std::thread::spawn(move || {
+        let refs = match store.message_refs(&thread_ids) {
+            Ok(refs) => refs,
+            Err(_) => return,
+        };
+        let mut groups: std::collections::HashMap<(String, String), Vec<u32>> =
+            std::collections::HashMap::new();
+        for (account_id, mailbox, uid) in refs {
+            groups
+                .entry((account_id, mailbox))
+                .or_default()
+                .push(uid as u32);
+        }
+        for ((account_id, mailbox), uids) in groups {
+            let Ok(Some(account)) = store.get_account(&account_id) else {
+                continue;
+            };
+            let Ok(password) = password_for(&account.email) else {
+                continue;
+            };
+            let _ = noct_core::mail::set_seen(&account, &password, &mailbox, &uids, read);
+        }
+    });
+}
+
 #[tauri::command]
 async fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
     state.store.bootstrap().map_err(err)
@@ -114,7 +143,12 @@ async fn set_thread_read(
     thread_id: String,
     read: bool,
 ) -> Result<(), String> {
-    state.store.set_thread_read(&thread_id, read).map_err(err)
+    state
+        .store
+        .set_thread_read(&thread_id, read)
+        .map_err(err)?;
+    push_seen_flags(state.store.clone(), vec![thread_id], read);
+    Ok(())
 }
 
 #[tauri::command]
@@ -126,7 +160,9 @@ async fn set_threads_read(
     state
         .store
         .set_threads_read(&thread_ids, read)
-        .map_err(err)
+        .map_err(err)?;
+    push_seen_flags(state.store.clone(), thread_ids, read);
+    Ok(())
 }
 
 #[tauri::command]
@@ -332,6 +368,34 @@ async fn save_attachment(
     Ok(())
 }
 
+
+#[tauri::command]
+async fn list_rules(state: State<'_, AppState>) -> Result<Vec<Rule>, String> {
+    state.store.list_rules().map_err(err)
+}
+
+#[tauri::command]
+async fn add_rule(state: State<'_, AppState>, input: NewRule) -> Result<Rule, String> {
+    state.store.add_rule(&input).map_err(err)
+}
+
+#[tauri::command]
+async fn set_rule_enabled(
+    state: State<'_, AppState>,
+    rule_id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    state
+        .store
+        .set_rule_enabled(&rule_id, enabled)
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn delete_rule(state: State<'_, AppState>, rule_id: String) -> Result<(), String> {
+    state.store.delete_rule(&rule_id).map_err(err)
+}
+
 /// Kept for the composer milestone: this is where a real SMTP submission will
 /// live. For now it only validates and echoes the draft back.
 #[tauri::command]
@@ -427,6 +491,10 @@ pub fn run() {
             sync_account,
             send_message,
             save_attachment,
+            list_rules,
+            add_rule,
+            set_rule_enabled,
+            delete_rule,
             queue_outgoing,
         ])
         .run(tauri::generate_context!())

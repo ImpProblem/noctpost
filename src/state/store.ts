@@ -7,7 +7,15 @@ import {
   splitAddresses,
   withPrefix,
 } from "../lib/format";
-import type { Account, AccountViewCount, Folder, ThreadDetail, ThreadSummary } from "../types";
+import type {
+  Account,
+  AccountViewCount,
+  Folder,
+  NewRule,
+  Rule,
+  ThreadDetail,
+  ThreadSummary,
+} from "../types";
 
 export type ComposeMode = "new" | "reply" | "replyAll" | "forward";
 
@@ -55,6 +63,14 @@ interface MailState {
   accountViews: AccountViewCount[];
   snoozeOpen: boolean;
   snoozeTargets: string[];
+  rules: Rule[];
+  rulesOpen: boolean;
+  openRules: () => Promise<void>;
+  closeRules: () => void;
+  loadRules: () => Promise<void>;
+  addRule: (input: NewRule) => Promise<void>;
+  toggleRule: (id: string, enabled: boolean) => Promise<void>;
+  removeRule: (id: string) => Promise<void>;
   composer: ComposerDraft | null;
   openComposer: (mode: ComposeMode, threadId?: string) => void;
   updateComposer: (patch: Partial<ComposerDraft>) => void;
@@ -90,6 +106,31 @@ interface MailState {
 }
 
 let toastSeq = 0;
+
+const DRAFT_KEY = "noct.draft";
+
+function persistDraft(draft: ComposerDraft | null) {
+  try {
+    if (draft) {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, sending: false }));
+    } else {
+      localStorage.removeItem(DRAFT_KEY);
+    }
+  } catch {
+    // private mode, ignore
+  }
+}
+
+function loadDraft(): ComposerDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ComposerDraft;
+    return { ...parsed, sending: false, attachments: parsed.attachments ?? [] };
+  } catch {
+    return null;
+  }
+}
 
 function lettersWord(count: number): string {
   const mod10 = count % 10;
@@ -156,6 +197,8 @@ export const useMail = create<MailState>((set, get) => {
     accountViews: [],
     snoozeOpen: false,
     snoozeTargets: [],
+    rules: [],
+    rulesOpen: false,
     composer: null,
     sidebarCollapsed: false,
     toasts: [],
@@ -169,8 +212,10 @@ export const useMail = create<MailState>((set, get) => {
         accountViews: boot.accountViews,
       });
       const threads = await loadThreads();
+      const savedDraft = loadDraft();
       set({
         ready: true,
+        ...(savedDraft ? { composer: savedDraft } : {}),
         sidebarCollapsed: (() => {
           try {
             return localStorage.getItem("noct.sidebar") === "collapsed";
@@ -224,6 +269,39 @@ export const useMail = create<MailState>((set, get) => {
       } catch {
         // private mode, ignore
       }
+    },
+
+    openRules: async () => {
+      set({ rulesOpen: true });
+      await get().loadRules();
+    },
+
+    closeRules: () => set({ rulesOpen: false }),
+
+    loadRules: async () => {
+      const rules = await api.listRules();
+      set({ rules });
+    },
+
+    addRule: async (input) => {
+      await api.addRule(input);
+      await get().loadRules();
+      get().pushToast("Правило добавлено");
+    },
+
+    toggleRule: async (id, enabled) => {
+      await api.setRuleEnabled(id, enabled);
+      set((state) => ({
+        rules: state.rules.map((rule) =>
+          rule.id === id ? { ...rule, enabled } : rule,
+        ),
+      }));
+    },
+
+    removeRule: async (id) => {
+      await api.deleteRule(id);
+      await get().loadRules();
+      get().pushToast("Правило удалено");
     },
 
     openComposer: (mode, threadId) => {
@@ -280,16 +358,20 @@ export const useMail = create<MailState>((set, get) => {
         }
       }
 
+      persistDraft(draft);
       set({ composer: draft });
     },
 
     updateComposer: (patch) =>
-      set((state) => ({
-        composer: state.composer ? { ...state.composer, ...patch } : state.composer,
-      })),
+      set((state) => {
+        const composer = state.composer ? { ...state.composer, ...patch } : state.composer;
+        persistDraft(composer);
+        return { composer };
+      }),
 
     closeComposer: () => {
       if (get().composer?.sending) return;
+      persistDraft(null);
       set({ composer: null });
     },
 
@@ -315,6 +397,7 @@ export const useMail = create<MailState>((set, get) => {
           threadId: draft.threadId,
           attachments: draft.attachments.map((file) => file.path),
         });
+        persistDraft(null);
         set({ composer: null });
         await get().reload();
         if (threadId) await get().select(threadId);
