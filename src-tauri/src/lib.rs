@@ -4,7 +4,7 @@ use noct_core::{
     Account, Bootstrap, NewAccount, OutgoingMessage, SearchHit, Store, SyncReport, ThreadDetail,
     ThreadFilter, ThreadSummary,
 };
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 /// Keychain service name. Passwords live here, never in the database.
 const KEYCHAIN_SERVICE: &str = "dev.noctpost.app";
@@ -327,6 +327,38 @@ async fn queue_outgoing(draft: serde_json::Value) -> Result<serde_json::Value, S
     }))
 }
 
+
+/// One detached thread per account: IDLE on INBOX, and whenever the server
+/// reports a change we pull the mailbox and tell the UI to refresh.
+fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
+    let accounts = match store.accounts_for_sync() {
+        Ok(accounts) => accounts,
+        Err(_) => return,
+    };
+
+    for account in accounts {
+        let store = store.clone();
+        let app = handle.clone();
+        std::thread::spawn(move || loop {
+            let password = match password_for(&account.email) {
+                Ok(password) => password,
+                Err(_) => {
+                    std::thread::sleep(std::time::Duration::from_secs(60));
+                    continue;
+                }
+            };
+
+            if noct_core::mail::wait_for_change(&account, &password).is_ok() {
+                if noct_core::mail::sync_account(&store, &account, &password).is_ok() {
+                    let _ = app.emit("mail:changed", account.id.clone());
+                }
+            }
+
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        });
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -339,6 +371,7 @@ pub fn run() {
                 import_accounts(&store, &path);
             }
 
+            spawn_watchers(app.handle().clone(), store.clone());
             app.manage(AppState { store });
             Ok(())
         })

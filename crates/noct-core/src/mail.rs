@@ -363,3 +363,13 @@ pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str)
         .map_err(|e| anyhow!("SMTP: {e}"))?;
     Ok(())
 }
+
+/// Blocks on IMAP IDLE until the INBOX changes. Keeps the connection alive
+/// with the RFC 2177 keep-alive, then returns so the caller can reconnect.
+pub fn wait_for_change(account: &Account, password: &str) -> Result<()> {
+    let mut session = open_session(account, password)?;
+    session.select("INBOX").context("выбор INBOX для IDLE")?;
+    session.idle()?.wait_keepalive()?;
+    session.logout().ok();
+    Ok(())
+}

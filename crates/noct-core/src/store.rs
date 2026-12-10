@@ -633,10 +633,18 @@ impl Store {
         };
 
         tx.execute(
-            "INSERT OR REPLACE INTO messages(id, thread_id, account_id, mailbox, uid, \
+            "INSERT INTO messages(id, thread_id, account_id, mailbox, uid, \
              message_id_header, from_name, from_email, to_addr, cc_addr, subject, body_text, \
              body_html, date, unread, has_attachments) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
+             ON CONFLICT(id) DO UPDATE SET \
+             thread_id = excluded.thread_id, account_id = excluded.account_id, \
+             mailbox = excluded.mailbox, uid = excluded.uid, \
+             message_id_header = excluded.message_id_header, from_name = excluded.from_name, \
+             from_email = excluded.from_email, to_addr = excluded.to_addr, \
+             cc_addr = excluded.cc_addr, subject = excluded.subject, \
+             body_text = excluded.body_text, body_html = excluded.body_html, \
+             date = excluded.date, has_attachments = excluded.has_attachments",
             params![
                 incoming.id,
                 thread_id,

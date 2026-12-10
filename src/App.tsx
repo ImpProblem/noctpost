@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { AddAccountDialog } from "./components/AddAccountDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
@@ -12,6 +13,7 @@ import { StatusBar } from "./components/StatusBar";
 import { ThreadList } from "./components/ThreadList";
 import { Toasts } from "./components/Toasts";
 import { useHotkeys } from "./hooks/useHotkeys";
+import { isTauri } from "./lib/api";
 import { useMail } from "./state/store";
 
 export default function App() {
@@ -34,6 +36,36 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("platform-mac", /Mac/i.test(navigator.userAgent));
+  }, []);
+
+  // IMAP IDLE: the Rust side pushes this when any inbox changes.
+  useEffect(() => {
+    if (!isTauri) return;
+    let unlisten: (() => void) | undefined;
+    let timer: number | undefined;
+
+    void listen<string>("mail:changed", () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        const state = useMail.getState();
+        const before = state.folders
+          .filter((folder) => folder.kind === "inbox")
+          .reduce((sum, folder) => sum + folder.unread, 0);
+        await state.reload();
+        const after = useMail
+          .getState()
+          .folders.filter((folder) => folder.kind === "inbox")
+          .reduce((sum, folder) => sum + folder.unread, 0);
+        if (after > before) state.pushToast("Новое письмо");
+      }, 700);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      unlisten?.();
+      if (timer) window.clearTimeout(timer);
+    };
   }, []);
 
   useHotkeys();

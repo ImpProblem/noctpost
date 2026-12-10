@@ -1298,6 +1298,26 @@ html.platform-mac .sidebar {
   border-bottom: 1px solid rgba(139, 92, 246, 0.35);
 }
 
+.msg-body-html {
+  margin: 14px 0 0 40px;
+}
+
+.html-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  opacity: 0.85;
+}
+
+.html-frame {
+  width: 100%;
+  display: block;
+  border: none;
+  background: var(--reader);
+  border-radius: 8px;
+}
+
 .msg-attachment {
   margin: 14px 0 0 40px;
   display: inline-flex;

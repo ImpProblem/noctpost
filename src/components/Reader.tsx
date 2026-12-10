@@ -7,6 +7,7 @@ import {
   participantLine,
 } from "../lib/format";
 import { Icon, StarIcon } from "./Icon";
+import { MessageBody } from "./MessageBody";
 
 export function Reader() {
   const detail = useMail((s) => s.detail);
@@ -163,7 +164,7 @@ export function Reader() {
                 <span className="msg-time">{formatFullDate(message.date)}</span>
               </div>
 
-              <div className="msg-body">{message.bodyText}</div>
+              <MessageBody message={message} />
 
               {message.hasAttachments && (
                 <div className="msg-attachment">

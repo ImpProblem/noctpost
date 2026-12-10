@@ -16,17 +16,83 @@
     }
   ],
   "folders": [
-    { "id": "acc-studio:inbox", "accountId": "acc-studio", "name": "Входящие", "kind": "inbox", "position": 0 },
-    { "id": "acc-studio:projects", "accountId": "acc-studio", "name": "Проекты", "kind": "custom", "position": 1 },
-    { "id": "acc-studio:drafts", "accountId": "acc-studio", "name": "Черновики", "kind": "drafts", "position": 2 },
-    { "id": "acc-studio:sent", "accountId": "acc-studio", "name": "Отправленные", "kind": "sent", "position": 3 },
-    { "id": "acc-studio:archive", "accountId": "acc-studio", "name": "Архив", "kind": "archive", "position": 4 },
-    { "id": "acc-studio:trash", "accountId": "acc-studio", "name": "Корзина", "kind": "trash", "position": 5 },
-    { "id": "acc-personal:inbox", "accountId": "acc-personal", "name": "Входящие", "kind": "inbox", "position": 0 },
-    { "id": "acc-personal:drafts", "accountId": "acc-personal", "name": "Черновики", "kind": "drafts", "position": 2 },
-    { "id": "acc-personal:sent", "accountId": "acc-personal", "name": "Отправленные", "kind": "sent", "position": 3 },
-    { "id": "acc-personal:archive", "accountId": "acc-personal", "name": "Архив", "kind": "archive", "position": 4 },
-    { "id": "acc-personal:trash", "accountId": "acc-personal", "name": "Корзина", "kind": "trash", "position": 5 }
+    {
+      "id": "acc-studio:inbox",
+      "accountId": "acc-studio",
+      "name": "Входящие",
+      "kind": "inbox",
+      "position": 0
+    },
+    {
+      "id": "acc-studio:projects",
+      "accountId": "acc-studio",
+      "name": "Проекты",
+      "kind": "custom",
+      "position": 1
+    },
+    {
+      "id": "acc-studio:drafts",
+      "accountId": "acc-studio",
+      "name": "Черновики",
+      "kind": "drafts",
+      "position": 2
+    },
+    {
+      "id": "acc-studio:sent",
+      "accountId": "acc-studio",
+      "name": "Отправленные",
+      "kind": "sent",
+      "position": 3
+    },
+    {
+      "id": "acc-studio:archive",
+      "accountId": "acc-studio",
+      "name": "Архив",
+      "kind": "archive",
+      "position": 4
+    },
+    {
+      "id": "acc-studio:trash",
+      "accountId": "acc-studio",
+      "name": "Корзина",
+      "kind": "trash",
+      "position": 5
+    },
+    {
+      "id": "acc-personal:inbox",
+      "accountId": "acc-personal",
+      "name": "Входящие",
+      "kind": "inbox",
+      "position": 0
+    },
+    {
+      "id": "acc-personal:drafts",
+      "accountId": "acc-personal",
+      "name": "Черновики",
+      "kind": "drafts",
+      "position": 2
+    },
+    {
+      "id": "acc-personal:sent",
+      "accountId": "acc-personal",
+      "name": "Отправленные",
+      "kind": "sent",
+      "position": 3
+    },
+    {
+      "id": "acc-personal:archive",
+      "accountId": "acc-personal",
+      "name": "Архив",
+      "kind": "archive",
+      "position": 4
+    },
+    {
+      "id": "acc-personal:trash",
+      "accountId": "acc-personal",
+      "name": "Корзина",
+      "kind": "trash",
+      "position": 5
+    }
   ],
   "threads": [
     {
@@ -35,8 +101,15 @@
       "folderId": "acc-studio:inbox",
       "subject": "Смета на редизайн магазина",
       "snippet": "Привет! Собрала смету по трём этапам, во вложении таблица. Общая сумма выходит на 480 тыс, но можно урезать аналитику.",
-      "participants": [{ "name": "Алина Ковалёва", "email": "alina@brandteam.ru" }],
-      "labels": ["Клиенты"],
+      "participants": [
+        {
+          "name": "Алина Ковалёва",
+          "email": "alina@brandteam.ru"
+        }
+      ],
+      "labels": [
+        "Клиенты"
+      ],
       "starred": false
     },
     {
@@ -45,8 +118,15 @@
       "folderId": "acc-studio:inbox",
       "subject": "Правки в договоре — пункт 4.3",
       "snippet": "Добрый день. Юристы посмотрели, есть два замечания по срокам приёмки и штрафам. Файл с комментариями приложил.",
-      "participants": [{ "name": "Дмитрий Соколов", "email": "sokolov@legis.ru" }],
-      "labels": ["Документы"],
+      "participants": [
+        {
+          "name": "Дмитрий Соколов",
+          "email": "sokolov@legis.ru"
+        }
+      ],
+      "labels": [
+        "Документы"
+      ],
       "starred": true
     },
     {
@@ -55,7 +135,12 @@
       "folderId": "acc-studio:inbox",
       "subject": "Деплой 2.4.0 прошёл",
       "snippet": "Все проверки зелёные, выкатили на прод в 11:42. Rollback не понадобился.",
-      "participants": [{ "name": "CI Bot", "email": "ci@studiosever.ru" }],
+      "participants": [
+        {
+          "name": "CI Bot",
+          "email": "ci@studiosever.ru"
+        }
+      ],
       "labels": [],
       "starred": false
     },
@@ -66,8 +151,14 @@
       "subject": "Созвон в четверг 15:00",
       "snippet": "Скидываю ссылку на звонок. Нужно пройтись по дизайну онбординга и решить, что режем из первой итерации.",
       "participants": [
-        { "name": "Максим", "email": "max@studiosever.ru" },
-        { "name": "Оля", "email": "olga@studiosever.ru" }
+        {
+          "name": "Максим",
+          "email": "max@studiosever.ru"
+        },
+        {
+          "name": "Оля",
+          "email": "olga@studiosever.ru"
+        }
       ],
       "labels": [],
       "starred": false
@@ -78,8 +169,15 @@
       "folderId": "acc-studio:inbox",
       "subject": "Счёт №218 — оплачен",
       "snippet": "Платёж прошёл, закрывающие документы во вложении. Оригиналы отправим курьером на следующей неделе.",
-      "participants": [{ "name": "Бухгалтерия", "email": "buh@studiosever.ru" }],
-      "labels": ["Оплаты"],
+      "participants": [
+        {
+          "name": "Бухгалтерия",
+          "email": "buh@studiosever.ru"
+        }
+      ],
+      "labels": [
+        "Оплаты"
+      ],
       "starred": false
     },
     {
@@ -88,7 +186,12 @@
       "folderId": "acc-studio:inbox",
       "subject": "Нужен доступ к аналитике",
       "snippet": "Привет, не могу зайти в дашборд, пишет нет прав. Можешь выдать доступ на мой корпоративный аккаунт?",
-      "participants": [{ "name": "Оля", "email": "olga@studiosever.ru" }],
+      "participants": [
+        {
+          "name": "Оля",
+          "email": "olga@studiosever.ru"
+        }
+      ],
       "labels": [],
       "starred": false
     },
@@ -98,8 +201,15 @@
       "folderId": "acc-studio:inbox",
       "subject": "Прототип главной — посмотри",
       "snippet": "Переделала первый экран, убрала лишний блок с преимуществами. Стало заметно чище, как думаешь?",
-      "participants": [{ "name": "Алина Ковалёва", "email": "alina@brandteam.ru" }],
-      "labels": ["Клиенты"],
+      "participants": [
+        {
+          "name": "Алина Ковалёва",
+          "email": "alina@brandteam.ru"
+        }
+      ],
+      "labels": [
+        "Клиенты"
+      ],
       "starred": true
     },
     {
@@ -108,8 +218,15 @@
       "folderId": "acc-studio:projects",
       "subject": "ТЗ: личный кабинет — вторая итерация",
       "snippet": "Собрал требования в один документ. Основное: история заказов, сохранённые адреса и повтор заказа в два клика.",
-      "participants": [{ "name": "Максим", "email": "max@studiosever.ru" }],
-      "labels": ["Проекты"],
+      "participants": [
+        {
+          "name": "Максим",
+          "email": "max@studiosever.ru"
+        }
+      ],
+      "labels": [
+        "Проекты"
+      ],
       "starred": false
     },
     {
@@ -118,7 +235,12 @@
       "folderId": "acc-studio:drafts",
       "subject": "Re: аренда офиса с февраля",
       "snippet": "Насчёт продления — мы готовы подписать на год, если оставят ставку...",
-      "participants": [{ "name": "Я", "email": "me@studiosever.ru" }],
+      "participants": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        }
+      ],
       "labels": [],
       "starred": false
     },
@@ -128,7 +250,12 @@
       "folderId": "acc-personal:inbox",
       "subject": "Ваш заказ отправлен",
       "snippet": "Заказ №48-2091 передан в доставку. Ожидайте курьера завтра с 10 до 18.",
-      "participants": [{ "name": "Ozon", "email": "no-reply@ozon.ru" }],
+      "participants": [
+        {
+          "name": "Ozon",
+          "email": "no-reply@ozon.ru"
+        }
+      ],
       "labels": [],
       "starred": false
     },
@@ -138,8 +265,15 @@
       "folderId": "acc-personal:inbox",
       "subject": "Приглашение: Design Meetup, 18 декабря",
       "snippet": "Собираемся в 19:00, будет два доклада про интерфейсы для почты и дизайн-системы. Вход по регистрации.",
-      "participants": [{ "name": "Design Meetup", "email": "hi@meetup.ru" }],
-      "labels": ["Приглашения"],
+      "participants": [
+        {
+          "name": "Design Meetup",
+          "email": "hi@meetup.ru"
+        }
+      ],
+      "labels": [
+        "Приглашения"
+      ],
       "starred": false
     },
     {
@@ -148,7 +282,12 @@
       "folderId": "acc-personal:inbox",
       "subject": "Review requested: noct-core #42",
       "snippet": "Тебя добавили ревьюером в pull request «FTS5 search». Три файла, в основном запросы и индексы.",
-      "participants": [{ "name": "GitHub", "email": "notifications@github.com" }],
+      "participants": [
+        {
+          "name": "GitHub",
+          "email": "notifications@github.com"
+        }
+      ],
       "labels": [],
       "starred": false
     },
@@ -158,7 +297,12 @@
       "folderId": "acc-personal:inbox",
       "subject": "Фото с поездки",
       "snippet": "Скидываю архив, там 84 штуки. Отдельно вытащил те, где мы на вершине — они получились лучше всего.",
-      "participants": [{ "name": "Кирилл", "email": "kirill@mail.ru" }],
+      "participants": [
+        {
+          "name": "Кирилл",
+          "email": "kirill@mail.ru"
+        }
+      ],
       "labels": [],
       "starred": true
     },
@@ -168,7 +312,12 @@
       "folderId": "acc-personal:archive",
       "subject": "Квитанция ЖКХ за ноябрь",
       "snippet": "Начислено 6 480,20 ₽. Оплатить до 10 декабря.",
-      "participants": [{ "name": "Госуслуги", "email": "no-reply@gosuslugi.ru" }],
+      "participants": [
+        {
+          "name": "Госуслуги",
+          "email": "no-reply@gosuslugi.ru"
+        }
+      ],
       "labels": [],
       "starred": false
     }
@@ -178,19 +327,36 @@
       "id": "m-smeta-1",
       "threadId": "th-smeta",
       "accountId": "acc-studio",
-      "from": { "name": "Алина Ковалёва", "email": "alina@brandteam.ru" },
-      "to": [{ "name": "Я", "email": "me@studiosever.ru" }],
+      "from": {
+        "name": "Алина Ковалёва",
+        "email": "alina@brandteam.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        }
+      ],
       "subject": "Смета на редизайн магазина",
       "bodyText": "Привет!\n\nСобрала смету по трём этапам, во вложении таблица. Общая сумма выходит на 480 тыс, но можно урезать аналитику и уложиться в 410.\n\nПосмотри, пожалуйста, до пятницы — хотим стартовать с начала месяца.",
       "date": "2026-12-10T09:41:00+03:00",
-      "unread": true
+      "unread": true,
+      "bodyHtml": "<p>Привет!</p>\n<p>Собрала смету по трём этапам, во вложении таблица. Общая сумма выходит на <b>480 000 ₽</b>, но можно урезать аналитику и уложиться в 410.</p>\n<table border=\"1\" cellspacing=\"0\" cellpadding=\"6\" style=\"border-color:#2a2f37\">\n  <tr><th align=\"left\">Этап</th><th align=\"right\">Стоимость</th></tr>\n  <tr><td>Аналитика и прототипы</td><td align=\"right\">120 000 ₽</td></tr>\n  <tr><td>Дизайн</td><td align=\"right\">210 000 ₽</td></tr>\n  <tr><td>Вёрстка и передача</td><td align=\"right\">150 000 ₽</td></tr>\n</table>\n<p><a href=\"https://example.com/estimate\">Открыть таблицу</a></p>\n<p>Посмотри, пожалуйста, до пятницы — хотим стартовать с начала месяца.</p>\n<p style=\"color:#8b93a1\">— Алина</p>"
     },
     {
       "id": "m-dogovor-1",
       "threadId": "th-dogovor",
       "accountId": "acc-studio",
-      "from": { "name": "Дмитрий Соколов", "email": "sokolov@legis.ru" },
-      "to": [{ "name": "Я", "email": "me@studiosever.ru" }],
+      "from": {
+        "name": "Дмитрий Соколов",
+        "email": "sokolov@legis.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        }
+      ],
       "subject": "Правки в договоре — пункт 4.3",
       "bodyText": "Добрый день.\n\nЮристы посмотрели договор, есть два замечания: срок приёмки этапа и штрафы за просрочку. Файл с комментариями приложил, там всё по пунктам.\n\nЕсли не возражаете, доработаем и вышлем финальную версию в понедельник.",
       "date": "2026-12-10T08:12:00+03:00",
@@ -201,8 +367,16 @@
       "id": "m-deploy-1",
       "threadId": "th-deploy",
       "accountId": "acc-studio",
-      "from": { "name": "CI Bot", "email": "ci@studiosever.ru" },
-      "to": [{ "name": "Студия", "email": "team@studiosever.ru" }],
+      "from": {
+        "name": "CI Bot",
+        "email": "ci@studiosever.ru"
+      },
+      "to": [
+        {
+          "name": "Студия",
+          "email": "team@studiosever.ru"
+        }
+      ],
       "subject": "Деплой 2.4.0 прошёл",
       "bodyText": "Все проверки зелёные, выкатили на прод в 11:42.\n\nИзменения: новый поиск по почте, кэш вложений, три исправления в тёмной теме.\n\nRollback не понадобился.",
       "date": "2026-12-09T11:47:00+03:00",
@@ -212,8 +386,16 @@
       "id": "m-sync-1",
       "threadId": "th-sync",
       "accountId": "acc-studio",
-      "from": { "name": "Максим", "email": "max@studiosever.ru" },
-      "to": [{ "name": "Я", "email": "me@studiosever.ru" }],
+      "from": {
+        "name": "Максим",
+        "email": "max@studiosever.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        }
+      ],
       "subject": "Созвон в четверг 15:00",
       "bodyText": "Скидываю ссылку на звонок. Нужно пройтись по дизайну онбординга и решить, что режем из первой итерации.",
       "date": "2026-12-09T16:05:00+03:00",
@@ -223,8 +405,16 @@
       "id": "m-sync-2",
       "threadId": "th-sync",
       "accountId": "acc-studio",
-      "from": { "name": "Я", "email": "me@studiosever.ru" },
-      "to": [{ "name": "Максим", "email": "max@studiosever.ru" }],
+      "from": {
+        "name": "Я",
+        "email": "me@studiosever.ru"
+      },
+      "to": [
+        {
+          "name": "Максим",
+          "email": "max@studiosever.ru"
+        }
+      ],
       "subject": "Re: Созвон в четверг 15:00",
       "bodyText": "Ок, буду. Предлагаю начать с онбординга, а настройки обсудить, только если успеем.",
       "date": "2026-12-09T16:22:00+03:00",
@@ -234,8 +424,20 @@
       "id": "m-sync-3",
       "threadId": "th-sync",
       "accountId": "acc-studio",
-      "from": { "name": "Оля", "email": "olga@studiosever.ru" },
-      "to": [{ "name": "Я", "email": "me@studiosever.ru" }, { "name": "Максим", "email": "max@studiosever.ru" }],
+      "from": {
+        "name": "Оля",
+        "email": "olga@studiosever.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        },
+        {
+          "name": "Максим",
+          "email": "max@studiosever.ru"
+        }
+      ],
       "subject": "Re: Созвон в четверг 15:00",
       "bodyText": "Я тоже подключусь. Подготовлю цифры по воронке, чтобы решать не на глаз.",
       "date": "2026-12-10T10:02:00+03:00",
@@ -245,8 +447,16 @@
       "id": "m-schet-1",
       "threadId": "th-schet",
       "accountId": "acc-studio",
-      "from": { "name": "Бухгалтерия", "email": "buh@studiosever.ru" },
-      "to": [{ "name": "Я", "email": "me@studiosever.ru" }],
+      "from": {
+        "name": "Бухгалтерия",
+        "email": "buh@studiosever.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        }
+      ],
       "subject": "Счёт №218 — оплачен",
       "bodyText": "Платёж прошёл, закрывающие документы во вложении. Оригиналы отправим курьером на следующей неделе.",
       "date": "2026-12-08T14:20:00+03:00",
@@ -257,8 +467,16 @@
       "id": "m-analitika-1",
       "threadId": "th-analitika",
       "accountId": "acc-studio",
-      "from": { "name": "Оля", "email": "olga@studiosever.ru" },
-      "to": [{ "name": "Я", "email": "me@studiosever.ru" }],
+      "from": {
+        "name": "Оля",
+        "email": "olga@studiosever.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        }
+      ],
       "subject": "Нужен доступ к аналитике",
       "bodyText": "Привет, не могу зайти в дашборд, пишет нет прав. Можешь выдать доступ на мой корпоративный аккаунт?",
       "date": "2026-12-08T10:31:00+03:00",
@@ -268,8 +486,16 @@
       "id": "m-prototip-1",
       "threadId": "th-prototip",
       "accountId": "acc-studio",
-      "from": { "name": "Алина Ковалёва", "email": "alina@brandteam.ru" },
-      "to": [{ "name": "Я", "email": "me@studiosever.ru" }],
+      "from": {
+        "name": "Алина Ковалёва",
+        "email": "alina@brandteam.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        }
+      ],
       "subject": "Прототип главной — посмотри",
       "bodyText": "Переделала первый экран, убрала лишний блок с преимуществами. Стало заметно чище.\n\nСсылка на макет внутри, комментарии можно оставлять прямо в Figma.",
       "date": "2026-12-07T18:44:00+03:00",
@@ -279,8 +505,16 @@
       "id": "m-pravki-1",
       "threadId": "th-pravki",
       "accountId": "acc-studio",
-      "from": { "name": "Максим", "email": "max@studiosever.ru" },
-      "to": [{ "name": "Я", "email": "me@studiosever.ru" }],
+      "from": {
+        "name": "Максим",
+        "email": "max@studiosever.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "me@studiosever.ru"
+        }
+      ],
       "subject": "ТЗ: личный кабинет — вторая итерация",
       "bodyText": "Собрал требования в один документ.\n\nОсновное: история заказов, сохранённые адреса, повтор заказа в два клика и нормальные пустые состояния. Остальное — во вложении.",
       "date": "2026-12-06T12:10:00+03:00",
@@ -291,8 +525,16 @@
       "id": "m-chernovik-1",
       "threadId": "th-chernovik",
       "accountId": "acc-studio",
-      "from": { "name": "Я", "email": "me@studiosever.ru" },
-      "to": [{ "name": "Аренда", "email": "office@rent.ru" }],
+      "from": {
+        "name": "Я",
+        "email": "me@studiosever.ru"
+      },
+      "to": [
+        {
+          "name": "Аренда",
+          "email": "office@rent.ru"
+        }
+      ],
       "subject": "Re: аренда офиса с февраля",
       "bodyText": "Насчёт продления — мы готовы подписать на год, если оставят ставку...",
       "date": "2026-12-05T17:03:00+03:00",
@@ -302,8 +544,16 @@
       "id": "m-order-1",
       "threadId": "th-order",
       "accountId": "acc-personal",
-      "from": { "name": "Ozon", "email": "no-reply@ozon.ru" },
-      "to": [{ "name": "Я", "email": "hello@noctpost.dev" }],
+      "from": {
+        "name": "Ozon",
+        "email": "no-reply@ozon.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "hello@noctpost.dev"
+        }
+      ],
       "subject": "Ваш заказ отправлен",
       "bodyText": "Заказ №48-2091 передан в доставку. Ожидайте курьера завтра с 10 до 18.\n\nЕсли планы изменились, дату можно поменять в приложении до 22:00.",
       "date": "2026-12-10T07:26:00+03:00",
@@ -313,8 +563,16 @@
       "id": "m-meetup-1",
       "threadId": "th-meetup",
       "accountId": "acc-personal",
-      "from": { "name": "Design Meetup", "email": "hi@meetup.ru" },
-      "to": [{ "name": "Я", "email": "hello@noctpost.dev" }],
+      "from": {
+        "name": "Design Meetup",
+        "email": "hi@meetup.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "hello@noctpost.dev"
+        }
+      ],
       "subject": "Приглашение: Design Meetup, 18 декабря",
       "bodyText": "Собираемся в 19:00. Два доклада: интерфейсы для почты и как не убить дизайн-систему продуктовыми компромиссами.\n\nВход по регистрации, ссылка ниже.",
       "date": "2026-12-09T20:15:00+03:00",
@@ -324,8 +582,16 @@
       "id": "m-github-1",
       "threadId": "th-github",
       "accountId": "acc-personal",
-      "from": { "name": "GitHub", "email": "notifications@github.com" },
-      "to": [{ "name": "Я", "email": "hello@noctpost.dev" }],
+      "from": {
+        "name": "GitHub",
+        "email": "notifications@github.com"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "hello@noctpost.dev"
+        }
+      ],
       "subject": "Review requested: noct-core #42",
       "bodyText": "Тебя добавили ревьюером в pull request «FTS5 search».\n\nТри файла, в основном запросы и индексы. Тесты проходят, но нужен второй взгляд на миграции.",
       "date": "2026-12-09T13:02:00+03:00",
@@ -335,8 +601,16 @@
       "id": "m-foto-1",
       "threadId": "th-foto",
       "accountId": "acc-personal",
-      "from": { "name": "Кирилл", "email": "kirill@mail.ru" },
-      "to": [{ "name": "Я", "email": "hello@noctpost.dev" }],
+      "from": {
+        "name": "Кирилл",
+        "email": "kirill@mail.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "hello@noctpost.dev"
+        }
+      ],
       "subject": "Фото с поездки",
       "bodyText": "Скидываю архив, там 84 штуки. Отдельно вытащил те, где мы на вершине — они получились лучше всего.",
       "date": "2026-12-04T21:30:00+03:00",
@@ -347,8 +621,16 @@
       "id": "m-zhkh-1",
       "threadId": "th-zhkh",
       "accountId": "acc-personal",
-      "from": { "name": "Госуслуги", "email": "no-reply@gosuslugi.ru" },
-      "to": [{ "name": "Я", "email": "hello@noctpost.dev" }],
+      "from": {
+        "name": "Госуслуги",
+        "email": "no-reply@gosuslugi.ru"
+      },
+      "to": [
+        {
+          "name": "Я",
+          "email": "hello@noctpost.dev"
+        }
+      ],
       "subject": "Квитанция ЖКХ за ноябрь",
       "bodyText": "Начислено 6 480,20 ₽. Оплатить до 10 декабря.",
       "date": "2026-12-01T09:00:00+03:00",
