@@ -25,17 +25,13 @@ export function Rail() {
 
       <button
         className="rail-btn"
-        title={syncing ? "Синхронизация…" : "Синхронизировано · проверить почту"}
+        title={syncing ? "Синхронизация…" : "Обновить почту (⌘R)"}
         onClick={() => void sync()}
         disabled={syncing}
       >
-        {syncing ? (
-          <span className="spin">
-            <Icon name="refresh" size={16} />
-          </span>
-        ) : (
-          <span className="sync-dot" />
-        )}
+        <span className={syncing ? "spin" : ""}>
+          <Icon name="refresh" size={17} />
+        </span>
       </button>
       <div className="rail-sep" />
       <button className="rail-btn" title="Настройки" onClick={soon("Настройки")}>

@@ -97,6 +97,22 @@ html.platform-mac .window-drag {
   box-shadow: 0 0 0 3px rgba(56, 193, 114, 0.12);
 }
 
+.sync-dot.syncing {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  animation: pulse 1100ms ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 /* -------------------------------------------------------------- workspace */
 
 .workspace {

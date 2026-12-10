@@ -3,13 +3,14 @@ import { useMail } from "../state/store";
 export function StatusBar() {
   const accounts = useMail((s) => s.accounts);
   const folders = useMail((s) => s.folders);
+  const syncing = useMail((s) => s.syncing);
   const unread = folders.filter((f) => f.kind === "inbox").reduce((sum, f) => sum + f.unread, 0);
 
   return (
     <footer className="statusbar">
-      <span className="sync-dot" />
+      <span className={`sync-dot${syncing ? " syncing" : ""}`} />
       <span>
-        Синхронизировано · {accounts.length}{" "}
+        {syncing ? "Синхронизация…" : "Синхронизировано"} · {accounts.length}{" "}
         {accounts.length === 1 ? "аккаунт" : accounts.length < 5 ? "аккаунта" : "аккаунтов"} ·{" "}
         {unread} непрочитанных
       </span>
