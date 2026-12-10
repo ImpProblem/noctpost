@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMail } from "../state/store";
-import { Icon, LogoMark, type IconName } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
 const GLOBAL_VIEWS: Array<{ view: string; label: string; icon: IconName }> = [
   { view: "unified", label: "Единый инбокс", icon: "inbox" },
@@ -186,11 +186,6 @@ export function Sidebar() {
           <Icon name="plus" size={14} />
           Добавить аккаунт
         </button>
-        <div className="side-brand">
-          <LogoMark size={18} />
-          <span>noctpost</span>
-          <span className="side-brand-beta">beta</span>
-        </div>
       </div>
     </aside>
   );

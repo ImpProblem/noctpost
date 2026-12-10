@@ -405,20 +405,12 @@ html.platform-mac .sidebar {
   border-top: 1px solid var(--border);
 }
 
-.side-brand {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 4px 2px;
-  color: var(--text-3);
-  font-size: 11.5px;
-  font-weight: 620;
-  letter-spacing: -0.01em;
-}
-
-.side-brand-beta {
-  color: var(--text-4);
-  font-weight: 500;
+.rail-logo {
+  display: grid;
+  place-items: center;
+  margin-top: 7px;
+  padding: 2px;
+  opacity: 0.92;
 }
 
 /* ------------------------------------------------------------- list pane */

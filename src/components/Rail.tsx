@@ -1,5 +1,5 @@
 import { useMail } from "../state/store";
-import { Icon } from "./Icon";
+import { Icon, LogoMark } from "./Icon";
 
 export function Rail() {
   const unreadTotal = useMail((s) =>
@@ -41,6 +41,9 @@ export function Rail() {
       <button className="rail-btn" title="Настройки" onClick={soon("Настройки")}>
         <Icon name="settings" size={18} />
       </button>
+      <div className="rail-logo" title="noctpost">
+        <LogoMark size={22} />
+      </div>
     </nav>
   );
 }
