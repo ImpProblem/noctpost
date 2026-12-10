@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result};
 use rusqlite::types::Value;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 
 use crate::model::*;
@@ -181,6 +182,17 @@ impl Store {
              ON messages(account_id, mailbox, uid);",
         )
         .ok();
+
+        // SQLite's lower() is ASCII-only; Cyrillic filters need a real one.
+        let _ = conn.create_scalar_function(
+            "ulower",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let value: String = context.get(0)?;
+                Ok(value.to_lowercase())
+            },
+        );
 
         let store = Self {
             conn: Mutex::new(conn),
@@ -539,22 +551,81 @@ impl Store {
     }
 
     pub fn search(&self, query: &str, limit: i64) -> Result<Vec<SearchHit>> {
-        let match_query = build_match_query(query);
-        if match_query.is_empty() {
+        let parsed = parse_search(query);
+        if parsed.is_empty() {
             return Ok(Vec::new());
         }
+
+        let mut filters: Vec<String> = Vec::new();
+        let mut filter_args: Vec<Value> = Vec::new();
+
+        if let Some(from) = parsed.from {
+            filters.push("(ulower(m.from_email) LIKE ? OR ulower(m.from_name) LIKE ?)".to_string());
+            let like = format!("%{}%", from.to_lowercase());
+            filter_args.push(Value::Text(like.clone()));
+            filter_args.push(Value::Text(like));
+        }
+        if let Some(to) = parsed.to {
+            filters.push("ulower(m.to_addr) LIKE ?".to_string());
+            filter_args.push(Value::Text(format!("%{}%", to.to_lowercase())));
+        }
+        if let Some(subject) = parsed.subject {
+            filters.push("ulower(m.subject) LIKE ?".to_string());
+            filter_args.push(Value::Text(format!("%{}%", subject.to_lowercase())));
+        }
+        if let Some(kind) = parsed.kind {
+            filters.push("fo.kind = ?".to_string());
+            filter_args.push(Value::Text(kind));
+        }
+        if parsed.has_attachment {
+            filters.push("m.has_attachments = 1".to_string());
+        }
+        if let Some(unread) = parsed.unread {
+            filters.push(if unread { "m.unread = 1" } else { "m.unread = 0" }.to_string());
+        }
+
+        let where_extra = if filters.is_empty() {
+            String::new()
+        } else {
+            format!(" AND {}", filters.join(" AND "))
+        };
+
         let conn = self.lock();
-        let mut stmt = conn.prepare(
-            "SELECT f.thread_id, f.message_id, f.subject, \
-                    snippet(messages_fts, 1, '«', '»', '…', 14), \
-                    m.from_name, m.date \
-             FROM messages_fts f \
-             JOIN messages m ON m.id = f.message_id \
-             WHERE messages_fts MATCH ?1 \
-             ORDER BY rank LIMIT ?2",
-        )?;
+        let (sql, mut args) = match parsed.match_query {
+            Some(match_query) => {
+                let sql = format!(
+                    "SELECT m.thread_id, m.id, m.subject, \
+                            snippet(messages_fts, 1, '«', '»', '…', 14), \
+                            m.from_name, m.date \
+                     FROM messages_fts \
+                     JOIN messages m ON m.id = messages_fts.message_id \
+                     JOIN threads t ON t.id = m.thread_id \
+                     JOIN folders fo ON fo.id = t.folder_id \
+                     WHERE messages_fts MATCH ?{where_extra} \
+                     ORDER BY rank LIMIT ?"
+                );
+                (sql, vec![Value::Text(match_query)])
+            }
+            None => {
+                let sql = format!(
+                    "SELECT m.thread_id, m.id, m.subject, substr(m.body_text, 1, 160), \
+                            m.from_name, m.date \
+                     FROM messages m \
+                     JOIN threads t ON t.id = m.thread_id \
+                     JOIN folders fo ON fo.id = t.folder_id \
+                     WHERE 1 = 1{where_extra} \
+                     ORDER BY m.date DESC LIMIT ?"
+                );
+                (sql, Vec::new())
+            }
+        };
+
+        args.extend(filter_args);
+        args.push(Value::Integer(limit.max(1)));
+
+        let mut stmt = conn.prepare(&sql)?;
         let hits = stmt
-            .query_map(params![match_query, limit.max(1)], |r| {
+            .query_map(params_from_iter(args), |r| {
                 Ok(SearchHit {
                     thread_id: r.get(0)?,
                     message_id: r.get(1)?,
@@ -1427,6 +1498,62 @@ fn build_match_query(input: &str) -> String {
         .join(" ")
 }
 
+
+#[derive(Default)]
+struct ParsedSearch {
+    match_query: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    subject: Option<String>,
+    kind: Option<String>,
+    has_attachment: bool,
+    unread: Option<bool>,
+}
+
+impl ParsedSearch {
+    fn is_empty(&self) -> bool {
+        self.match_query.is_none()
+            && self.from.is_none()
+            && self.to.is_none()
+            && self.subject.is_none()
+            && self.kind.is_none()
+            && !self.has_attachment
+            && self.unread.is_none()
+    }
+}
+
+fn parse_search(input: &str) -> ParsedSearch {
+    let mut parsed = ParsedSearch::default();
+    let mut terms: Vec<&str> = Vec::new();
+
+    for token in input.split_whitespace() {
+        if let Some(value) = token.strip_prefix("from:") {
+            parsed.from = Some(value.to_string());
+        } else if let Some(value) = token.strip_prefix("to:") {
+            parsed.to = Some(value.to_string());
+        } else if let Some(value) = token.strip_prefix("subject:") {
+            parsed.subject = Some(value.to_string());
+        } else if let Some(value) = token.strip_prefix("in:") {
+            parsed.kind = Some(value.to_lowercase());
+        } else if token.eq_ignore_ascii_case("has:attachment") {
+            parsed.has_attachment = true;
+        } else if token.eq_ignore_ascii_case("is:unread") {
+            parsed.unread = Some(true);
+        } else if token.eq_ignore_ascii_case("is:read") {
+            parsed.unread = Some(false);
+        } else {
+            terms.push(token);
+        }
+    }
+
+    let joined = terms.join(" ");
+    let match_query = build_match_query(&joined);
+    if !match_query.is_empty() {
+        parsed.match_query = Some(match_query);
+    }
+    parsed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1446,6 +1573,17 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let hits = store.search("смета", 10).unwrap();
         assert!(!hits.is_empty(), "expected demo data to mention смета");
+    }
+
+    #[test]
+    fn search_operators_work() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(!store.search("from:olga", 20).unwrap().is_empty(), "from:");
+        assert!(!store.search("subject:смета", 20).unwrap().is_empty(), "subject:");
+        assert!(!store.search("has:attachment", 20).unwrap().is_empty(), "has:");
+        let archived = store.search("in:archive", 20).unwrap();
+        assert!(archived.iter().any(|hit| hit.subject.contains("Квитанция")));
+        assert!(!store.search("is:unread", 20).unwrap().is_empty());
     }
 
     #[test]

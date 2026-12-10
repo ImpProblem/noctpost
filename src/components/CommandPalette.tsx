@@ -196,7 +196,7 @@ export function CommandPalette() {
           <input
             ref={inputRef}
             className="palette-input"
-            placeholder="Искать письма или ввести команду…"
+            placeholder="Поиск: слово, from:, subject:, in:archive, has:attachment"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
