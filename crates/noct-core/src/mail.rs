@@ -1,0 +1,280 @@
+//! IMAP sync. Pulls the newest messages of an inbox into the local store.
+//!
+//! Deliberately simple for the first working version: implicit TLS only, the
+//! last N UIDs of INBOX, full bodies parsed locally. Incremental UID tracking
+//! and IDLE arrive in the next milestone.
+
+use anyhow::{anyhow, Context, Result};
+use imap::types::Flag;
+use mail_parser::MessageParser;
+
+use crate::model::*;
+use crate::store::Store;
+
+/// How many newest messages of a mailbox we pull on each sync.
+const FETCH_WINDOW: usize = 300;
+const BATCH: usize = 40;
+
+fn connect(
+    host: &str,
+    port: i64,
+) -> Result<imap::Client<native_tls::TlsStream<std::net::TcpStream>>> {
+    if host.trim().is_empty() {
+        return Err(anyhow!("не задан IMAP-сервер"));
+    }
+    let tls = native_tls::TlsConnector::builder()
+        .build()
+        .context("TLS connector")?;
+    imap::connect((host, port as u16), host, &tls).context("подключение к IMAP")
+}
+
+fn open_session(
+    account: &Account,
+    password: &str,
+) -> Result<imap::Session<native_tls::TlsStream<std::net::TcpStream>>> {
+    if account.imap_security != "tls" {
+        return Err(anyhow!(
+            "пока поддерживается только SSL/TLS (imap_security = {})",
+            account.imap_security
+        ));
+    }
+    let client = connect(&account.imap_host, account.imap_port)?;
+    let session = client
+        .login(&account.username, password)
+        .map_err(|(e, _)| anyhow!("логин IMAP: {e}"))?;
+    Ok(session)
+}
+
+/// Cheap credential check used before an account is written to the database.
+pub fn verify_login(input: &NewAccount) -> Result<()> {
+    let username = input
+        .username
+        .clone()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| input.email.clone());
+    let account = Account {
+        id: "probe".to_string(),
+        name: input.name.clone(),
+        provider: "imap".to_string(),
+        email: input.email.clone(),
+        color: "#fff".to_string(),
+        username,
+        imap_host: input.imap_host.clone(),
+        imap_port: input.imap_port,
+        imap_security: input.imap_security.clone(),
+        smtp_host: input.smtp_host.clone(),
+        smtp_port: input.smtp_port,
+        smtp_security: input.smtp_security.clone(),
+        last_sync_at: 0,
+    };
+    let mut session = open_session(&account, &input.password)?;
+    session.noop().ok();
+    session.logout().ok();
+    Ok(())
+}
+
+/// Sync INBOX of one account. Returns counters for the UI.
+pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<SyncReport> {
+    let mut session = open_session(account, password)?;
+
+    // 1. Mailboxes -> folders.
+    let mut folders = 0i64;
+    if let Ok(names) = session.list(None, Some("*")) {
+        for (index, name) in names.iter().enumerate() {
+            let mailbox = name.name().to_string();
+            let kind = FolderKind::from_mailbox_name(&mailbox);
+            store.upsert_folder(&account.id, &mailbox, kind, index as i64)?;
+            folders += 1;
+        }
+    }
+
+    let inbox_folder = store.upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)?;
+
+    // 2. INBOX headers.
+    let mailbox = session.select("INBOX").context("выбор INBOX")?;
+    let inbox_total = mailbox.exists as i64;
+
+    let mut uids: Vec<u32> = session
+        .uid_search("ALL")
+        .context("uid search")?
+        .into_iter()
+        .collect();
+    uids.sort_unstable();
+    let start = uids.len().saturating_sub(FETCH_WINDOW);
+    let uids = &uids[start..];
+
+    // 3. Fetch bodies in batches and store them.
+    let mut fetched = 0i64;
+    for chunk in uids.chunks(BATCH) {
+        let set = chunk
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let messages = match session.uid_fetch(&set, "(UID FLAGS BODY.PEEK[])") {
+            Ok(m) => m,
+            Err(e) => {
+                session.logout().ok();
+                return Err(anyhow!("fetch {set}: {e}"));
+            }
+        };
+
+        for item in messages.iter() {
+            let (Some(uid), Some(body)) = (item.uid, item.body()) else {
+                continue;
+            };
+            let seen = item
+                .flags()
+                .iter()
+                .any(|flag| matches!(flag, Flag::Seen));
+            if let Some(incoming) = parse_message(
+                &account.id,
+                &inbox_folder,
+                "INBOX",
+                uid,
+                !seen,
+                body,
+            ) {
+                store.upsert_incoming(&incoming)?;
+                fetched += 1;
+            }
+        }
+    }
+
+    session.logout().ok();
+    store.set_last_sync(&account.id, chrono::Utc::now().timestamp_millis())?;
+
+    Ok(SyncReport {
+        account_id: account.id.clone(),
+        email: account.email.clone(),
+        fetched,
+        inbox_total,
+        folders,
+        error: None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn parse_message(
+    account_id: &str,
+    folder_id: &str,
+    mailbox: &str,
+    uid: u32,
+    unread: bool,
+    raw: &[u8],
+) -> Option<IncomingMessage> {
+    let parser = MessageParser::new();
+    let parsed = parser.parse(raw)?;
+
+    let subject = parsed.subject().unwrap_or("(без темы)").to_string();
+    let from = parsed
+        .from()
+        .and_then(|address| address.first())
+        .map(|addr| {
+            Person::new(
+                addr.name().unwrap_or_default(),
+                addr.address().unwrap_or_default(),
+            )
+        })
+        .unwrap_or_else(|| Person::new("", "unknown@unknown"));
+
+    let date = parsed
+        .date()
+        .map(|d| d.to_timestamp() * 1000)
+        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+
+    let html = parsed.body_html(0).map(|c| c.to_string());
+    let text = parsed
+        .body_text(0)
+        .map(|c| c.to_string())
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| html.as_deref().map(strip_tags))
+        .unwrap_or_default();
+
+    Some(IncomingMessage {
+        id: format!("{account_id}:{mailbox}:{uid}"),
+        account_id: account_id.to_string(),
+        folder_id: folder_id.to_string(),
+        mailbox: mailbox.to_string(),
+        uid: uid as i64,
+        thread_key: thread_key(&subject, parsed.message_id()),
+        subject,
+        from,
+        to: people(parsed.to()),
+        cc: people(parsed.cc()),
+        body_text: text,
+        body_html: html,
+        date,
+        unread,
+        has_attachments: parsed.attachments().count() > 0,
+        message_id_header: parsed.message_id().map(str::to_string),
+    })
+}
+
+fn people(address: Option<mail_parser::AddressList<'_>>) -> Vec<Person> {
+    let Some(address) = address else {
+        return Vec::new();
+    };
+    address
+        .mailboxes()
+        .map(|mailbox| {
+            Person::new(
+                mailbox.name().unwrap_or_default(),
+                mailbox.address().unwrap_or_default(),
+            )
+        })
+        .filter(|p| !p.email.is_empty() || !p.name.is_empty())
+        .collect()
+}
+
+/// Threading without a real References graph: replies share the normalized
+/// subject, which is how most clients group them anyway.
+fn thread_key(subject: &str, message_id: Option<&str>) -> String {
+    let mut normalized = subject.trim().to_lowercase();
+    loop {
+        let trimmed = normalized.trim_start();
+        let mut changed = false;
+        for prefix in ["re:", "re[2]:", "re[3]:", "fwd:", "fw:", "aw:", "sv:", "答复:"] {
+            if let Some(rest) = trimmed.strip_prefix(prefix) {
+                normalized = rest.trim_start().to_string();
+                changed = true;
+                break;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let key = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+    if key.is_empty() {
+        message_id
+            .map(|id| id.trim().to_string())
+            .unwrap_or_else(|| format!("untitled-{}", chrono::Utc::now().timestamp_millis()))
+    } else {
+        key
+    }
+}
+
+fn strip_tags(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    let decoded = out
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}

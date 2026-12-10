@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
 import type { ThreadSummary } from "../types";
+import { EmptyArt } from "./EmptyArt";
 import { Icon, StarIcon } from "./Icon";
 
 const TITLES: Record<string, string> = {
@@ -27,19 +28,30 @@ function threadSender(thread: ThreadSummary): string {
 
 function ThreadRow({ thread }: { thread: ThreadSummary }) {
   const selectedId = useMail((s) => s.selectedId);
+  const selection = useMail((s) => s.selection);
+  const clickThread = useMail((s) => s.clickThread);
   const select = useMail((s) => s.select);
   const toggleStar = useMail((s) => s.toggleStar);
   const toggleRead = useMail((s) => s.toggleRead);
   const archive = useMail((s) => s.archive);
   const active = selectedId === thread.id;
+  const selected = selection.length > 1 && selection.includes(thread.id);
 
   return (
     <div
-      className={`thread-row${thread.unread ? " unread" : ""}${active ? " active" : ""}`}
-      onClick={() => void select(thread.id)}
+      className={`thread-row${thread.unread ? " unread" : ""}${active ? " active" : ""}${
+        selected ? " selected" : ""
+      }`}
+      onClick={(event) =>
+        void clickThread(
+          thread.id,
+          event.shiftKey ? "range" : event.metaKey || event.ctrlKey ? "toggle" : "single",
+        )
+      }
+      onDoubleClick={() => void select(thread.id)}
       role="button"
       tabIndex={-1}
-      aria-selected={active}
+      aria-selected={selected}
     >
       <div
         className="row-avatar"
@@ -107,8 +119,12 @@ export function ThreadList() {
   const unreadOnly = useMail((s) => s.unreadOnly);
   const starredOnly = useMail((s) => s.starredOnly);
   const setFilters = useMail((s) => s.setFilters);
-  const reload = useMail((s) => s.reload);
+  const sync = useMail((s) => s.sync);
+  const syncing = useMail((s) => s.syncing);
   const selectedId = useMail((s) => s.selectedId);
+  const selection = useMail((s) => s.selection);
+  const bulk = useMail((s) => s.bulk);
+  const clearSelection = useMail((s) => s.clearSelection);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const unreadCount = useMemo(() => threads.filter((t) => t.unread).length, [threads]);
@@ -132,6 +148,11 @@ export function ThreadList() {
 
   const selectedIndex = threads.findIndex((t) => t.id === selectedId);
 
+  const inboxLike =
+    view === "unified" ||
+    view === "starred" ||
+    folders.find((f) => f.id === view)?.kind === "inbox";
+
   useEffect(() => {
     if (selectedIndex >= 0) virtualizer.scrollToIndex(selectedIndex, { align: "auto" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,8 +164,14 @@ export function ThreadList() {
         <span className="list-title">{title}</span>
         <span className="list-count">{threads.length}</span>
         <div className="list-actions">
-          <button className="icon-btn" title="Обновить (⌘R)" onClick={() => void reload()}>
-            <Icon name="refresh" size={15} />
+          <button
+            className="icon-btn"
+            title="Синхронизировать (⌘R)"
+            onClick={() => void sync()}
+          >
+            <span className={syncing ? "spin" : ""}>
+              <Icon name="refresh" size={15} />
+            </span>
           </button>
           <button
             className={`icon-btn${unreadOnly ? " on" : ""}`}
@@ -156,35 +183,72 @@ export function ThreadList() {
         </div>
       </header>
 
-      <div className="filter-bar">
-        <button
-          className={`chip${!unreadOnly && !starredOnly ? " active" : ""}`}
-          onClick={() => void setFilters({ unreadOnly: false, starredOnly: false })}
-        >
-          Все
-        </button>
-        <button
-          className={`chip${unreadOnly ? " active" : ""}`}
-          onClick={() => void setFilters({ unreadOnly: !unreadOnly })}
-        >
-          Непрочитанные
-          {unreadCount > 0 && <span className="chip-count">{unreadCount}</span>}
-        </button>
-        <button
-          className={`chip${starredOnly ? " active" : ""}`}
-          onClick={() => void setFilters({ starredOnly: !starredOnly })}
-        >
-          Избранные
-        </button>
-        <div className="filter-spacer" />
-        <kbd>J K</kbd>
-      </div>
+      {selection.length > 1 ? (
+        <div className="bulk-bar">
+          <span className="bulk-count">{selection.length} выбрано</span>
+          <div className="bulk-actions">
+            <button className="bulk-btn" title="Прочитано (U)" onClick={() => void bulk("read")}>
+              <Icon name="check" size={14} />
+            </button>
+            <button className="bulk-btn" title="Непрочитано" onClick={() => void bulk("unread")}>
+              <Icon name="inbox" size={14} />
+            </button>
+            <button className="bulk-btn" title="В избранное (S)" onClick={() => void bulk("star")}>
+              <Icon name="star" size={14} />
+            </button>
+            <button className="bulk-btn" title="В архив (E)" onClick={() => void bulk("archive")}>
+              <Icon name="archive" size={14} />
+            </button>
+            <button className="bulk-btn danger" title="В корзину" onClick={() => void bulk("trash")}>
+              <Icon name="trash" size={14} />
+            </button>
+          </div>
+          <button className="icon-btn" title="Снять выделение (Esc)" onClick={clearSelection}>
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      ) : (
+        <div className="filter-bar">
+          <button
+            className={`chip${!unreadOnly && !starredOnly ? " active" : ""}`}
+            onClick={() => void setFilters({ unreadOnly: false, starredOnly: false })}
+          >
+            Все
+          </button>
+          <button
+            className={`chip${unreadOnly ? " active" : ""}`}
+            onClick={() => void setFilters({ unreadOnly: !unreadOnly })}
+          >
+            Непрочитанные
+            {unreadCount > 0 && <span className="chip-count">{unreadCount}</span>}
+          </button>
+          <button
+            className={`chip${starredOnly ? " active" : ""}`}
+            onClick={() => void setFilters({ starredOnly: !starredOnly })}
+          >
+            Избранные
+          </button>
+          <div className="filter-spacer" />
+          <kbd>J K</kbd>
+        </div>
+      )}
 
       <div className="thread-scroll" ref={scrollRef}>
         {threads.length === 0 ? (
-          <div className="palette-empty" style={{ paddingTop: 48 }}>
-            Здесь пусто. Сбросьте фильтры или загляните в другую папку.
-          </div>
+          inboxLike ? (
+            <div className="list-empty">
+              <EmptyArt file="empty-inbox.png" className="empty-art" />
+              <div className="list-empty-title">Всё разобрано</div>
+              <div className="list-empty-sub">Ты молодец. Входящие чистые.</div>
+              <div className="list-empty-hint">
+                <kbd>⌘R</kbd> проверить новую почту
+              </div>
+            </div>
+          ) : (
+            <div className="palette-empty" style={{ paddingTop: 48 }}>
+              Здесь пусто.
+            </div>
+          )
         ) : (
           <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
             {virtualizer.getVirtualItems().map((item) => {

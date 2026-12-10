@@ -26,6 +26,7 @@ export function CommandPalette() {
   const setView = useMail((s) => s.setView);
   const setFilters = useMail((s) => s.setFilters);
   const reload = useMail((s) => s.reload);
+  const setAddOpen = useMail((s) => s.setAddOpen);
   const openThread = useMail((s) => s.openThread);
   const pushToast = useMail((s) => s.pushToast);
 
@@ -87,7 +88,7 @@ export function CommandPalette() {
         id: "add-account",
         label: "Добавить аккаунт",
         icon: "plus",
-        run: () => pushToast("Подключение аккаунтов — следующий шаг"),
+        run: () => setAddOpen(true),
       },
       {
         kind: "action",
@@ -97,7 +98,7 @@ export function CommandPalette() {
         run: () => pushToast("Настройки — в следующей сборке"),
       },
     ],
-    [pushToast, reload, setFilters, setView],
+    [pushToast, reload, setAddOpen, setFilters, setView],
   );
 
   const filteredActions = useMemo(() => {

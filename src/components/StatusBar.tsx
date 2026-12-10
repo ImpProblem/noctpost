@@ -18,6 +18,12 @@ export function StatusBar() {
           <kbd>J</kbd> <kbd>K</kbd> навигация
         </span>
         <span>
+          <kbd>⇧J</kbd> диапазон
+        </span>
+        <span>
+          <kbd>⌘A</kbd> всё
+        </span>
+        <span>
           <kbd>E</kbd> архив
         </span>
         <span>

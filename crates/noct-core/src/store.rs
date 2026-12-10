@@ -8,13 +8,27 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use crate::model::*;
 use crate::seed;
 
+const DEMO_ACCOUNT_IDS: [&str; 2] = ["acc-studio", "acc-personal"];
+
+const ACCOUNT_COLORS: [&str; 8] = [
+    "#8b7cf6", "#2dd4bf", "#f3a648", "#60a5fa", "#f472b6", "#a3e635", "#fb923c", "#38bdf8",
+];
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS accounts (
-    id       TEXT PRIMARY KEY,
-    name     TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    email    TEXT NOT NULL,
-    color    TEXT NOT NULL
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    provider      TEXT NOT NULL,
+    email         TEXT NOT NULL,
+    color         TEXT NOT NULL,
+    username      TEXT NOT NULL DEFAULT '',
+    imap_host     TEXT NOT NULL DEFAULT '',
+    imap_port     INTEGER NOT NULL DEFAULT 993,
+    imap_security TEXT NOT NULL DEFAULT 'tls',
+    smtp_host     TEXT NOT NULL DEFAULT '',
+    smtp_port     INTEGER NOT NULL DEFAULT 465,
+    smtp_security TEXT NOT NULL DEFAULT 'tls',
+    last_sync_at  INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS folders (
@@ -29,6 +43,7 @@ CREATE TABLE IF NOT EXISTS threads (
     id              TEXT PRIMARY KEY,
     account_id      TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     folder_id       TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+    thread_key      TEXT,
     subject         TEXT NOT NULL,
     snippet         TEXT NOT NULL DEFAULT '',
     participants    TEXT NOT NULL DEFAULT '[]',
@@ -41,19 +56,22 @@ CREATE TABLE IF NOT EXISTS threads (
 );
 
 CREATE TABLE IF NOT EXISTS messages (
-    id              TEXT PRIMARY KEY,
-    thread_id       TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-    account_id      TEXT NOT NULL,
-    from_name       TEXT NOT NULL,
-    from_email      TEXT NOT NULL,
-    to_addr         TEXT NOT NULL DEFAULT '[]',
-    cc_addr         TEXT NOT NULL DEFAULT '[]',
-    subject         TEXT NOT NULL,
-    body_text       TEXT NOT NULL DEFAULT '',
-    body_html       TEXT,
-    date            INTEGER NOT NULL,
-    unread          INTEGER NOT NULL DEFAULT 0,
-    has_attachments INTEGER NOT NULL DEFAULT 0
+    id                TEXT PRIMARY KEY,
+    thread_id         TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    account_id        TEXT NOT NULL,
+    mailbox           TEXT NOT NULL DEFAULT '',
+    uid               INTEGER NOT NULL DEFAULT 0,
+    message_id_header TEXT,
+    from_name         TEXT NOT NULL,
+    from_email        TEXT NOT NULL,
+    to_addr           TEXT NOT NULL DEFAULT '[]',
+    cc_addr           TEXT NOT NULL DEFAULT '[]',
+    subject           TEXT NOT NULL,
+    body_text         TEXT NOT NULL DEFAULT '',
+    body_html         TEXT,
+    date              INTEGER NOT NULL,
+    unread            INTEGER NOT NULL DEFAULT 0,
+    has_attachments   INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_threads_folder ON threads(folder_id, last_message_at DESC);
@@ -94,6 +112,9 @@ const THREAD_FROM: &str = "FROM threads t \
      JOIN accounts a ON a.id = t.account_id \
      JOIN folders f ON f.id = t.folder_id";
 
+const ACCOUNT_COLUMNS: &str = "id, name, provider, email, color, username, imap_host, imap_port, \
+     imap_security, smtp_host, smtp_port, smtp_security, last_sync_at";
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
@@ -112,9 +133,21 @@ impl Store {
     }
 
     fn init(conn: Connection) -> Result<Self> {
-        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;")
-            .ok();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;",
+        )
+        .ok();
         conn.execute_batch(SCHEMA).context("migrate schema")?;
+        migrate_columns(&conn);
+        conn.execute_batch(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_threads_key \
+             ON threads(account_id, thread_key) \
+             WHERE thread_key IS NOT NULL AND thread_key <> ''; \
+             CREATE INDEX IF NOT EXISTS idx_messages_uid \
+             ON messages(account_id, mailbox, uid);",
+        )
+        .ok();
+
         let store = Self {
             conn: Mutex::new(conn),
         };
@@ -141,7 +174,8 @@ impl Store {
 
         for a in &demo.accounts {
             tx.execute(
-                "INSERT INTO accounts(id, name, provider, email, color) VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO accounts(id, name, provider, email, color, username) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?4)",
                 params![a.id, a.name, a.provider, a.email, a.color],
             )?;
         }
@@ -207,18 +241,11 @@ impl Store {
 
     pub fn bootstrap(&self) -> Result<Bootstrap> {
         let conn = self.lock();
-        let mut accounts_stmt =
-            conn.prepare("SELECT id, name, provider, email, color FROM accounts ORDER BY id")?;
+        let mut accounts_stmt = conn.prepare(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM accounts ORDER BY rowid"
+        ))?;
         let accounts = accounts_stmt
-            .query_map([], |r| {
-                Ok(Account {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    provider: r.get(2)?,
-                    email: r.get(3)?,
-                    color: r.get(4)?,
-                })
-            })?
+            .query_map([], row_to_account)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let mut folders_stmt = conn.prepare(
@@ -242,6 +269,45 @@ impl Store {
             .collect::<rusqlite::Result<Vec<_>>>()?;
 
         Ok(Bootstrap { accounts, folders })
+    }
+
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let conn = self.lock();
+        let mut stmt =
+            conn.prepare(&format!("SELECT {ACCOUNT_COLUMNS} FROM accounts ORDER BY rowid"))?;
+        let accounts = stmt
+            .query_map([], row_to_account)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(accounts)
+    }
+
+    pub fn accounts_for_sync(&self) -> Result<Vec<Account>> {
+        Ok(self
+            .accounts()?
+            .into_iter()
+            .filter(|a| a.is_configured())
+            .collect())
+    }
+
+    pub fn get_account(&self, account_id: &str) -> Result<Option<Account>> {
+        let conn = self.lock();
+        Ok(conn
+            .query_row(
+                &format!("SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE id = ?1"),
+                params![account_id],
+                row_to_account,
+            )
+            .optional()?)
+    }
+
+    pub fn account_exists(&self, email: &str) -> Result<bool> {
+        let conn = self.lock();
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM accounts WHERE lower(email) = lower(?1)",
+            params![email],
+            |r| r.get(0),
+        )?;
+        Ok(count > 0)
     }
 
     pub fn list_threads(&self, filter: &ThreadFilter) -> Result<Vec<ThreadSummary>> {
@@ -358,17 +424,217 @@ impl Store {
 
     // ------------------------------------------------------------ write side
 
-    pub fn set_thread_read(&self, thread_id: &str, read: bool) -> Result<()> {
+    /// Adds a configured account and drops the demo mailbox the first time a
+    /// real one appears, so the inbox is never a mix of demo and live mail.
+    pub fn add_account(&self, input: &NewAccount) -> Result<Account> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+
+        for demo_id in DEMO_ACCOUNT_IDS {
+            tx.execute("DELETE FROM accounts WHERE id = ?1", params![demo_id])?;
+        }
+
+        let existing: i64 =
+            tx.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
+        let color = ACCOUNT_COLORS[(existing as usize) % ACCOUNT_COLORS.len()].to_string();
+        let id = format!("acc-{}", uuid::Uuid::new_v4());
+        let username = input
+            .username
+            .clone()
+            .filter(|u| !u.trim().is_empty())
+            .unwrap_or_else(|| input.email.clone());
+
+        tx.execute(
+            "INSERT INTO accounts(id, name, provider, email, color, username, imap_host, imap_port, \
+             imap_security, smtp_host, smtp_port, smtp_security) \
+             VALUES (?1, ?2, 'imap', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                id,
+                input.name.trim(),
+                input.email.trim(),
+                color,
+                username,
+                input.imap_host.trim(),
+                input.imap_port,
+                input.imap_security,
+                input.smtp_host.trim(),
+                input.smtp_port,
+                input.smtp_security,
+            ],
+        )?;
+        tx.commit()?;
+
+        Ok(Account {
+            id,
+            name: input.name.trim().to_string(),
+            provider: "imap".to_string(),
+            email: input.email.trim().to_string(),
+            color,
+            username,
+            imap_host: input.imap_host.trim().to_string(),
+            imap_port: input.imap_port,
+            imap_security: input.imap_security.clone(),
+            smtp_host: input.smtp_host.trim().to_string(),
+            smtp_port: input.smtp_port,
+            smtp_security: input.smtp_security.clone(),
+            last_sync_at: 0,
+        })
+    }
+
+    pub fn upsert_folder(
+        &self,
+        account_id: &str,
+        name: &str,
+        kind: FolderKind,
+        position: i64,
+    ) -> Result<String> {
         let conn = self.lock();
+        let id = format!("{}:{}", account_id, slug(name));
+        conn.execute(
+            "INSERT INTO folders(id, account_id, name, kind, position) VALUES (?1, ?2, ?3, ?4, ?5) \
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind, \
+             position = excluded.position",
+            params![id, account_id, name, kind.as_str(), position],
+        )?;
+        Ok(id)
+    }
+
+    pub fn upsert_incoming(&self, incoming: &IncomingMessage) -> Result<String> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT id FROM threads WHERE account_id = ?1 AND thread_key = ?2",
+                params![incoming.account_id, incoming.thread_key],
+                |r| r.get(0),
+            )
+            .optional()?;
+
+        let thread_id = match existing {
+            Some(id) => {
+                tx.execute(
+                    "UPDATE threads SET folder_id = ?2 WHERE id = ?1",
+                    params![id, incoming.folder_id],
+                )?;
+                id
+            }
+            None => {
+                let id = format!("th-{}", uuid::Uuid::new_v4());
+                tx.execute(
+                    "INSERT INTO threads(id, account_id, folder_id, thread_key, subject, snippet, \
+                     participants, labels, last_message_at, unread, starred, has_attachments, message_count) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '[]', ?8, ?9, 0, ?10, 1)",
+                    params![
+                        id,
+                        incoming.account_id,
+                        incoming.folder_id,
+                        incoming.thread_key,
+                        incoming.subject,
+                        snippet_of(&incoming.body_text),
+                        serde_json::to_string(&vec![incoming.from.clone()])?,
+                        incoming.date,
+                        incoming.unread as i64,
+                        incoming.has_attachments as i64,
+                    ],
+                )?;
+                id
+            }
+        };
+
+        tx.execute(
+            "INSERT OR REPLACE INTO messages(id, thread_id, account_id, mailbox, uid, \
+             message_id_header, from_name, from_email, to_addr, cc_addr, subject, body_text, \
+             body_html, date, unread, has_attachments) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            params![
+                incoming.id,
+                thread_id,
+                incoming.account_id,
+                incoming.mailbox,
+                incoming.uid,
+                incoming.message_id_header,
+                incoming.from.name,
+                incoming.from.email,
+                serde_json::to_string(&incoming.to)?,
+                serde_json::to_string(&incoming.cc)?,
+                incoming.subject,
+                incoming.body_text,
+                incoming.body_html,
+                incoming.date,
+                incoming.unread as i64,
+                incoming.has_attachments as i64,
+            ],
+        )?;
+
+        refresh_thread(&tx, &thread_id)?;
+        tx.commit()?;
+        Ok(thread_id)
+    }
+
+    pub fn set_last_sync(&self, account_id: &str, at_ms: i64) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE accounts SET last_sync_at = ?2 WHERE id = ?1",
+            params![account_id, at_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_thread_read(&self, thread_id: &str, read: bool) -> Result<()> {
+        self.set_threads_read(&[thread_id.to_string()], read)
+    }
+
+    pub fn set_threads_read(&self, thread_ids: &[String], read: bool) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
         let flag = if read { 0 } else { 1 };
-        conn.execute(
-            "UPDATE threads SET unread = ?2 WHERE id = ?1",
-            params![thread_id, flag],
-        )?;
-        conn.execute(
-            "UPDATE messages SET unread = ?2 WHERE thread_id = ?1",
-            params![thread_id, flag],
-        )?;
+        for id in thread_ids {
+            tx.execute(
+                "UPDATE threads SET unread = ?2 WHERE id = ?1",
+                params![id, flag],
+            )?;
+            tx.execute(
+                "UPDATE messages SET unread = ?2 WHERE thread_id = ?1",
+                params![id, flag],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn star_threads(&self, thread_ids: &[String], starred: bool) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let flag = if starred { 1 } else { 0 };
+        for id in thread_ids {
+            tx.execute(
+                "UPDATE threads SET starred = ?2 WHERE id = ?1",
+                params![id, flag],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn move_threads(&self, thread_ids: &[String], target_kind: &str) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for id in thread_ids {
+            tx.execute(
+                "UPDATE threads SET folder_id = ( \
+                    SELECT f2.id FROM folders f2 \
+                    JOIN threads t2 ON t2.id = ?1 \
+                    WHERE f2.account_id = t2.account_id AND f2.kind = ?2 \
+                    LIMIT 1) \
+                 WHERE id = ?1 AND EXISTS ( \
+                    SELECT 1 FROM folders f3 \
+                    JOIN threads t3 ON t3.id = ?1 \
+                    WHERE f3.account_id = t3.account_id AND f3.kind = ?2)",
+                params![id, target_kind],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -388,20 +654,7 @@ impl Store {
 
     /// Move a thread to the same-kind folder of its own account.
     pub fn move_thread(&self, thread_id: &str, target_kind: &str) -> Result<()> {
-        let conn = self.lock();
-        conn.execute(
-            "UPDATE threads SET folder_id = ( \
-                SELECT f2.id FROM folders f2 \
-                JOIN threads t2 ON t2.id = ?1 \
-                WHERE f2.account_id = t2.account_id AND f2.kind = ?2 \
-                LIMIT 1) \
-             WHERE id = ?1 AND EXISTS ( \
-                SELECT 1 FROM folders f3 \
-                JOIN threads t3 ON t3.id = ?1 \
-                WHERE f3.account_id = t3.account_id AND f3.kind = ?2)",
-            params![thread_id, target_kind],
-        )?;
-        Ok(())
+        self.move_threads(&[thread_id.to_string()], target_kind)
     }
 
     pub fn unread_total(&self) -> Result<i64> {
@@ -413,6 +666,129 @@ impl Store {
             |r| r.get(0),
         )?)
     }
+}
+
+/// Columns added after the first schema version. SQLite has no
+/// `ADD COLUMN IF NOT EXISTS`, so we check `table_info` first.
+fn migrate_columns(conn: &Connection) {
+    let additions: [(&str, &str, &str); 12] = [
+        ("accounts", "username", "TEXT NOT NULL DEFAULT ''"),
+        ("accounts", "imap_host", "TEXT NOT NULL DEFAULT ''"),
+        ("accounts", "imap_port", "INTEGER NOT NULL DEFAULT 993"),
+        ("accounts", "imap_security", "TEXT NOT NULL DEFAULT 'tls'"),
+        ("accounts", "smtp_host", "TEXT NOT NULL DEFAULT ''"),
+        ("accounts", "smtp_port", "INTEGER NOT NULL DEFAULT 465"),
+        ("accounts", "smtp_security", "TEXT NOT NULL DEFAULT 'tls'"),
+        ("accounts", "last_sync_at", "INTEGER NOT NULL DEFAULT 0"),
+        ("threads", "thread_key", "TEXT"),
+        ("messages", "mailbox", "TEXT NOT NULL DEFAULT ''"),
+        ("messages", "uid", "INTEGER NOT NULL DEFAULT 0"),
+        ("messages", "message_id_header", "TEXT"),
+    ];
+
+    for (table, column, decl) in additions {
+        if !has_column(conn, table, column) {
+            let sql = format!("ALTER TABLE {table} ADD COLUMN {column} {decl}");
+            let _ = conn.execute(&sql, []);
+        }
+    }
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
+    let Ok(mut stmt) = conn.prepare(&format!("PRAGMA table_info({table})")) else {
+        return false;
+    };
+    let names: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(1))
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default();
+    names.iter().any(|n| n == column)
+}
+
+fn row_to_account(r: &Row<'_>) -> rusqlite::Result<Account> {
+    Ok(Account {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        provider: r.get(2)?,
+        email: r.get(3)?,
+        color: r.get(4)?,
+        username: r.get(5)?,
+        imap_host: r.get(6)?,
+        imap_port: r.get(7)?,
+        imap_security: r.get(8)?,
+        smtp_host: r.get(9)?,
+        smtp_port: r.get(10)?,
+        smtp_security: r.get(11)?,
+        last_sync_at: r.get(12)?,
+    })
+}
+
+fn refresh_thread(tx: &Connection, thread_id: &str) -> Result<()> {
+    let (count, last_at, attachments): (i64, i64, i64) = tx.query_row(
+        "SELECT COUNT(*), COALESCE(MAX(date), 0), COALESCE(MAX(has_attachments), 0) \
+         FROM messages WHERE thread_id = ?1",
+        params![thread_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let unread: i64 = tx.query_row(
+        "SELECT COALESCE(MAX(unread), 0) FROM messages WHERE thread_id = ?1",
+        params![thread_id],
+        |r| r.get(0),
+    )?;
+    let snippet: String = tx
+        .query_row(
+            "SELECT body_text FROM messages WHERE thread_id = ?1 ORDER BY date DESC LIMIT 1",
+            params![thread_id],
+            |r| r.get(0),
+        )
+        .unwrap_or_default();
+    let mut stmt = tx.prepare(
+        "SELECT DISTINCT from_name, from_email FROM messages WHERE thread_id = ?1 \
+         ORDER BY date DESC LIMIT 6",
+    )?;
+    let people: Vec<Person> = stmt
+        .query_map(params![thread_id], |r| {
+            Ok(Person::new(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?))
+        })?
+        .filter_map(|p| p.ok())
+        .collect();
+
+    tx.execute(
+        "UPDATE threads SET message_count = ?2, last_message_at = ?3, has_attachments = ?4, \
+         unread = ?5, snippet = ?6, participants = ?7 WHERE id = ?1",
+        params![
+            thread_id,
+            count,
+            last_at,
+            attachments,
+            unread,
+            snippet_of(&snippet),
+            serde_json::to_string(&people)?,
+        ],
+    )?;
+    Ok(())
+}
+
+fn snippet_of(body: &str) -> String {
+    let collapsed = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out: String = collapsed.chars().take(180).collect();
+    if collapsed.chars().count() > 180 {
+        out.push('…');
+    }
+    out
+}
+
+fn slug(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn folder_kind(value: &str) -> FolderKind {
@@ -502,5 +878,101 @@ mod tests {
         assert!(detail.messages.iter().all(|m| !m.unread));
         let starred = store.toggle_star(id).unwrap();
         assert!(starred);
+    }
+
+    fn real_account() -> NewAccount {
+        NewAccount {
+            name: "Работа".to_string(),
+            email: "me@example.com".to_string(),
+            password: "secret".to_string(),
+            username: None,
+            imap_host: "imap.example.com".to_string(),
+            imap_port: 993,
+            imap_security: "tls".to_string(),
+            smtp_host: "smtp.example.com".to_string(),
+            smtp_port: 465,
+            smtp_security: "tls".to_string(),
+        }
+    }
+
+    #[test]
+    fn adding_a_real_account_drops_the_demo() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let boot = store.bootstrap().unwrap();
+        assert_eq!(boot.accounts.len(), 1);
+        assert_eq!(boot.accounts[0].id, account.id);
+        assert!(store.list_threads(&ThreadFilter::inbox()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn incoming_messages_group_into_one_thread() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let folder = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+
+        for (uid, subject) in [(1, "Re: Отчёт"), (2, "Re: Отчёт")] {
+            store
+                .upsert_incoming(&IncomingMessage {
+                    id: format!("{}:INBOX:{}", account.id, uid),
+                    account_id: account.id.clone(),
+                    folder_id: folder.clone(),
+                    mailbox: "INBOX".to_string(),
+                    uid,
+                    thread_key: "отчёт".to_string(),
+                    subject: subject.to_string(),
+                    from: Person::new("Анна", "anna@example.com"),
+                    to: vec![],
+                    cc: vec![],
+                    body_text: format!("Письмо {uid}"),
+                    body_html: None,
+                    date: 1_700_000_000_000 + uid,
+                    unread: uid == 2,
+                    has_attachments: false,
+                    message_id_header: None,
+                })
+                .unwrap();
+        }
+
+        let counters = store.bootstrap().unwrap();
+        assert_eq!(counters.folders[0].unread, 1);
+        let threads = store.list_threads(&ThreadFilter::inbox()).unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].message_count, 2);
+        assert_eq!(threads[0].snippet, "Письмо 2");
+    }
+
+    #[test]
+    fn unread_survives_reinsert_without_duplicates() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let folder = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        let build = || IncomingMessage {
+            id: format!("{}:INBOX:7", account.id),
+            account_id: account.id.clone(),
+            folder_id: folder.clone(),
+            mailbox: "INBOX".to_string(),
+            uid: 7,
+            thread_key: "один".to_string(),
+            subject: "Один".to_string(),
+            from: Person::new("Анна", "anna@example.com"),
+            to: vec![],
+            cc: vec![],
+            body_text: "Привет".to_string(),
+            body_html: None,
+            date: 1_700_000_000_000,
+            unread: true,
+            has_attachments: false,
+            message_id_header: None,
+        };
+        store.upsert_incoming(&build()).unwrap();
+        store.upsert_incoming(&build()).unwrap();
+        let threads = store.list_threads(&ThreadFilter::inbox()).unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].message_count, 1);
     }
 }

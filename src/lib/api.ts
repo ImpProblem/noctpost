@@ -1,8 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { mockInvoke } from "./mock";
 import type {
+  Account,
   Bootstrap,
+  NewAccountInput,
   SearchHit,
+  SyncReport,
   ThreadDetail,
   ThreadFilter,
   ThreadSummary,
@@ -24,8 +27,17 @@ export const api = {
   search: (query: string, limit = 60) => call<SearchHit[]>("search_mail", { query, limit }),
   setThreadRead: (threadId: string, read: boolean) =>
     call<null>("set_thread_read", { threadId, read }),
+  setThreadsRead: (threadIds: string[], read: boolean) =>
+    call<null>("set_threads_read", { threadIds, read }),
   toggleStar: (threadId: string) => call<boolean>("toggle_star", { threadId }),
+  starThreads: (threadIds: string[], starred: boolean) =>
+    call<null>("star_threads", { threadIds, starred }),
   moveThread: (threadId: string, targetKind: string) =>
     call<null>("move_thread", { threadId, targetKind }),
+  moveThreads: (threadIds: string[], targetKind: string) =>
+    call<null>("move_threads", { threadIds, targetKind }),
   unreadTotal: () => call<number>("unread_total"),
+  addAccount: (input: NewAccountInput) => call<Account>("add_account", { input }),
+  syncAll: () => call<SyncReport[]>("sync_all"),
+  syncAccount: (accountId: string) => call<SyncReport>("sync_account", { accountId }),
 };

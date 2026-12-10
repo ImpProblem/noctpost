@@ -61,9 +61,29 @@ SQLite, `PRAGMA journal_mode = WAL`. Файл: `<app_data_dir>/noctpost.db`.
 | `toggle_star(id)` | избранное |
 | `move_thread(id, target_kind)` | архив/корзина/папка |
 | `unread_total` | общий счётчик |
+| `add_account(input)` | проверка IMAP-логина, запись аккаунта, пароль в Keychain |
+| `sync_all` | синхронизация всех настроенных аккаунтов |
+| `sync_account(id)` | синхронизация одного аккаунта |
 | `queue_outgoing(draft)` | заготовка отправки (пока заглушка) |
 
 Типы живут в `crates/noct-core/src/model.rs` и в `src/types.ts`; поля сериализуются в camelCase.
+
+## Синхронизация
+
+`crates/noct-core/src/mail.rs`, первый рабочий вариант:
+
+1. Логин по IMAP (implicit TLS).
+2. `LIST` → папки с семантическим `kind` по имени.
+3. `SELECT INBOX`, затем `UID SEARCH ALL` и выборка последних 300 UID.
+4. `UID FETCH (UID FLAGS BODY.PEEK[])` батчами по 40.
+5. `mail-parser` разбирает письмо: тема, адреса, даты, text/html, вложения.
+6. Треды группируются по нормализованной теме (`Re:`, `Fwd:` срезаются), письмо
+   проверяется по `INSERT OR REPLACE` по `account:mailbox:uid`, поэтому повторная
+   синхронизация не плодит дубликаты.
+7. Агрегаты треда (счётчик, непрочитанное, сниппет) пересчитываются из писем.
+
+Пока это полная выборка окна, а не инкремент: `UIDVALIDITY`/`HIGHESTMODSEQ` и `IDLE`
+— следующий шаг.
 
 ## Безопасность
 

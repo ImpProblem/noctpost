@@ -28,31 +28,47 @@ export function useHotkeys() {
         return;
       }
       if (typing || state.paletteOpen) return;
+      if (meta && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        state.selectAll();
+        return;
+      }
       if (meta || event.altKey) return;
 
       switch (event.key) {
         case "j":
           event.preventDefault();
-          state.step(1);
+          if (event.shiftKey) void state.extendSelection(1);
+          else state.step(1);
           break;
         case "k":
           event.preventDefault();
-          state.step(-1);
+          if (event.shiftKey) void state.extendSelection(-1);
+          else state.step(-1);
           break;
         case "e":
-          if (state.selectedId) {
+          if (state.selection.length > 1) {
+            event.preventDefault();
+            void state.bulk("archive");
+          } else if (state.selectedId) {
             event.preventDefault();
             void state.archive(state.selectedId);
           }
           break;
         case "s":
-          if (state.selectedId) {
+          if (state.selection.length > 1) {
+            event.preventDefault();
+            void state.bulk("star");
+          } else if (state.selectedId) {
             event.preventDefault();
             void state.toggleStar(state.selectedId);
           }
           break;
         case "u":
-          if (state.selectedId) {
+          if (state.selection.length > 1) {
+            event.preventDefault();
+            void state.bulk("read");
+          } else if (state.selectedId) {
             event.preventDefault();
             void state.toggleRead(state.selectedId);
           }
@@ -62,7 +78,8 @@ export function useHotkeys() {
           state.setPaletteOpen(true);
           break;
         case "Escape":
-          if (state.selectedId) state.select(null);
+          if (state.selection.length > 1) state.clearSelection();
+          else if (state.selectedId) state.select(null);
           break;
         default:
           break;

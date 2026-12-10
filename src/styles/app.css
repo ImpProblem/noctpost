@@ -86,14 +86,12 @@ html.platform-mac .titlebar {
 }
 
 .logo-mark {
-  width: 24px;
-  height: 24px;
   border-radius: 7px;
-  background: linear-gradient(155deg, #ffc678, #f0983b 62%, #d97b22);
-  display: grid;
-  place-items: center;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 8px rgba(240, 152, 59, 0.22);
+  display: block;
+  object-fit: cover;
   flex: none;
+  box-shadow: 0 2px 10px rgba(124, 58, 237, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  -webkit-user-drag: none;
 }
 
 .brand-name {
@@ -490,6 +488,66 @@ html.platform-mac .titlebar {
   color: var(--accent-strong);
 }
 
+.chip.danger {
+  color: #ff8b8b;
+}
+
+.chip.danger:hover {
+  background: rgba(255, 107, 107, 0.1);
+  color: #ffa3a3;
+}
+
+.bulk-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  background: rgba(124, 58, 237, 0.09);
+}
+
+.bulk-count {
+  font-size: 11.5px;
+  font-weight: 620;
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.bulk-btn {
+  width: 28px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--text-2);
+  border: 1px solid transparent;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.bulk-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.bulk-btn.danger {
+  color: #ff9a9a;
+}
+
+.bulk-btn.danger:hover {
+  background: rgba(255, 107, 107, 0.12);
+  color: #ffb3b3;
+}
+
 .chip .chip-count {
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
@@ -505,6 +563,42 @@ html.platform-mac .titlebar {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+}
+
+.list-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 24px 24px 60px;
+  text-align: center;
+}
+
+.empty-art {
+  width: min(320px, 82%);
+  mix-blend-mode: screen;
+  pointer-events: none;
+  margin-bottom: -6px;
+}
+
+.list-empty-title {
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.list-empty-sub {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.list-empty-hint {
+  margin-top: 14px;
+  font-size: 11.5px;
+  color: var(--text-4);
 }
 
 .thread-row {
@@ -539,6 +633,18 @@ html.platform-mac .titlebar {
   width: 2px;
   border-radius: 0 2px 2px 0;
   background: var(--accent);
+}
+
+.thread-row.selected {
+  background: rgba(124, 58, 237, 0.13);
+}
+
+.thread-row.selected:hover {
+  background: rgba(124, 58, 237, 0.17);
+}
+
+.thread-row.selected.active {
+  background: linear-gradient(90deg, rgba(243, 166, 72, 0.1), rgba(124, 58, 237, 0.18));
 }
 
 .row-avatar {
@@ -702,12 +808,73 @@ html.platform-mac .titlebar {
 /* ------------------------------------------------------------- reader */
 
 .reader-pane {
+  position: relative;
   flex: 1;
   min-width: 0;
   background: var(--reader);
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+/* Sleeping owl in the corner when the inbox is empty. The PNG has a black
+   background; screen blending drops it into the dark pane. */
+.empty-workspace {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background:
+    radial-gradient(52% 55% at 50% 44%, rgba(124, 58, 237, 0.1), transparent 72%),
+    var(--reader);
+}
+
+.empty-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  transform: translateY(-4%);
+  z-index: 1;
+}
+
+.empty-art-lg {
+  width: min(400px, 44vw);
+  mix-blend-mode: screen;
+  pointer-events: none;
+  margin-bottom: -2px;
+}
+
+.empty-title-lg {
+  font-size: 20px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.empty-sub-lg {
+  font-size: 13px;
+  color: var(--text-3);
+  margin-top: 4px;
+}
+
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.workspace-owl {
+  position: absolute;
+  right: -34px;
+  bottom: -30px;
+  width: min(640px, 54vw);
+  mix-blend-mode: screen;
+  pointer-events: none;
+  opacity: 0.97;
 }
 
 .reader-toolbar {
@@ -1093,6 +1260,182 @@ html.platform-mac .titlebar {
   text-align: center;
   color: var(--text-3);
   font-size: 12.5px;
+}
+
+/* ---------------------------------------------------------------- dialog */
+
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 6, 9, 0.6);
+  backdrop-filter: blur(8px);
+  animation: fade-in 120ms ease;
+}
+
+.dialog {
+  width: min(560px, 94vw);
+  background: #12161c;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  animation: pop-in 150ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.dialog-head {
+  display: flex;
+  gap: 12px;
+  padding: 22px 22px 6px;
+}
+
+.dialog-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex: none;
+}
+
+.dialog-title {
+  font-size: 16px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.dialog-sub {
+  font-size: 11.5px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.dialog-body {
+  padding: 14px 22px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 96px;
+  gap: 10px;
+}
+
+.form-row.two {
+  grid-template-columns: 1fr 1fr;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-4);
+}
+
+.field input {
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  padding: 0 10px;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 110ms ease, box-shadow 110ms ease;
+}
+
+.field input:focus {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px rgba(243, 166, 72, 0.12);
+}
+
+.field input::placeholder {
+  color: var(--text-4);
+}
+
+.dialog-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+.dialog-error {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #ff9a9a;
+  background: rgba(255, 107, 107, 0.08);
+  border: 1px solid rgba(255, 107, 107, 0.25);
+  border-radius: 8px;
+  padding: 8px 10px;
+  word-break: break-word;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 22px 20px;
+}
+
+.btn {
+  height: 32px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12.5px;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #1a1206;
+  font-weight: 600;
+}
+
+.btn.primary:hover {
+  background: var(--accent-strong);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+}
+
+.spin {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ---------------------------------------------------------------- toasts */

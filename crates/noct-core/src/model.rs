@@ -11,8 +11,16 @@ pub struct Person {
 impl Person {
     pub fn new(name: &str, email: &str) -> Self {
         Self {
-            name: name.to_string(),
-            email: email.to_string(),
+            name: name.trim().to_string(),
+            email: email.trim().to_string(),
+        }
+    }
+
+    pub fn display(&self) -> &str {
+        if self.name.is_empty() {
+            &self.email
+        } else {
+            &self.name
         }
     }
 }
@@ -42,6 +50,34 @@ impl FolderKind {
             FolderKind::Custom => "custom",
         }
     }
+
+    /// Map a server mailbox name onto a semantic folder kind.
+    pub fn from_mailbox_name(name: &str) -> Self {
+        let lower = name.to_lowercase();
+        if lower.contains("inbox") || lower.contains("входящ") {
+            FolderKind::Inbox
+        } else if lower.contains("sent") || lower.contains("отправ") {
+            FolderKind::Sent
+        } else if lower.contains("draft") || lower.contains("чернов") {
+            FolderKind::Drafts
+        } else if lower.contains("trash")
+            || lower.contains("deleted")
+            || lower.contains("корзин")
+            || lower.contains("удал")
+        {
+            FolderKind::Trash
+        } else if lower.contains("spam")
+            || lower.contains("junk")
+            || lower.contains("спам")
+            || lower.contains("нежелат")
+        {
+            FolderKind::Spam
+        } else if lower.contains("archive") || lower.contains("архив") {
+            FolderKind::Archive
+        } else {
+            FolderKind::Custom
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +90,40 @@ pub struct Account {
     pub email: String,
     /// Hex color used for the dot/badge in the unified inbox.
     pub color: String,
+    pub username: String,
+    pub imap_host: String,
+    pub imap_port: i64,
+    /// `tls` (implicit TLS). `starttls` arrives with the next milestone.
+    pub imap_security: String,
+    pub smtp_host: String,
+    pub smtp_port: i64,
+    pub smtp_security: String,
+    /// Unix ms of the last successful sync, 0 when never synced.
+    pub last_sync_at: i64,
+}
+
+impl Account {
+    pub fn is_configured(&self) -> bool {
+        !self.imap_host.is_empty() && !self.username.is_empty()
+    }
+}
+
+/// Manual account setup coming from the UI (or a local import file).
+/// The password never touches the database: it goes straight to the keychain.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewAccount {
+    pub name: String,
+    pub email: String,
+    pub password: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    pub imap_host: String,
+    pub imap_port: i64,
+    pub imap_security: String,
+    pub smtp_host: String,
+    pub smtp_port: i64,
+    pub smtp_security: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,6 +228,52 @@ impl ThreadFilter {
             starred_only: false,
             limit: 200,
             offset: 0,
+        }
+    }
+}
+
+/// One parsed server message on its way into the local store.
+#[derive(Debug, Clone)]
+pub struct IncomingMessage {
+    pub id: String,
+    pub account_id: String,
+    pub folder_id: String,
+    pub mailbox: String,
+    pub uid: i64,
+    pub thread_key: String,
+    pub subject: String,
+    pub from: Person,
+    pub to: Vec<Person>,
+    pub cc: Vec<Person>,
+    pub body_text: String,
+    pub body_html: Option<String>,
+    pub date: i64,
+    pub unread: bool,
+    pub has_attachments: bool,
+    pub message_id_header: Option<String>,
+}
+
+/// Result of syncing a single account, surfaced to the UI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncReport {
+    pub account_id: String,
+    pub email: String,
+    pub fetched: i64,
+    pub inbox_total: i64,
+    pub folders: i64,
+    pub error: Option<String>,
+}
+
+impl SyncReport {
+    pub fn failed(account_id: &str, email: &str, error: impl std::fmt::Display) -> Self {
+        Self {
+            account_id: account_id.to_string(),
+            email: email.to_string(),
+            fetched: 0,
+            inbox_total: 0,
+            folders: 0,
+            error: Some(error.to_string()),
         }
     }
 }

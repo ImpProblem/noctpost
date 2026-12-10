@@ -165,14 +165,12 @@ export function StarIcon({ filled, size = 14 }: { filled: boolean; size?: number
 
 export function LogoMark({ size = 24 }: { size?: number }) {
   return (
-    <div className="logo-mark" style={{ width: size, height: size }}>
-      <svg width={size * 0.68} height={size * 0.68} viewBox="0 0 24 24" fill="none">
-        <circle cx="8" cy="10" r="3.1" stroke="#241505" strokeWidth="1.9" />
-        <circle cx="16" cy="10" r="3.1" stroke="#241505" strokeWidth="1.9" />
-        <circle cx="8" cy="10" r="0.9" fill="#241505" />
-        <circle cx="16" cy="10" r="0.9" fill="#241505" />
-        <path d="M12 15.4l-2.2 3.3h4.4L12 15.4z" fill="#241505" />
-      </svg>
-    </div>
+    <img
+      src="/logo.png"
+      alt="noctpost"
+      className="logo-mark"
+      style={{ width: size, height: size }}
+      draggable={false}
+    />
   );
 }

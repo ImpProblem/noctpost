@@ -1,12 +1,24 @@
-use noct_core::{Bootstrap, SearchHit, Store, ThreadDetail, ThreadFilter, ThreadSummary};
+use std::sync::Arc;
+
+use noct_core::{
+    Account, Bootstrap, NewAccount, SearchHit, Store, SyncReport, ThreadDetail, ThreadFilter,
+    ThreadSummary,
+};
 use tauri::{Manager, State};
 
+/// Keychain service name. Passwords live here, never in the database.
+const KEYCHAIN_SERVICE: &str = "dev.noctpost.app";
+
 struct AppState {
-    store: Store,
+    store: Arc<Store>,
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
+}
+
+fn secret_entry(email: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, email).map_err(err)
 }
 
 #[tauri::command]
@@ -52,6 +64,42 @@ async fn set_thread_read(
 }
 
 #[tauri::command]
+async fn set_threads_read(
+    state: State<'_, AppState>,
+    thread_ids: Vec<String>,
+    read: bool,
+) -> Result<(), String> {
+    state
+        .store
+        .set_threads_read(&thread_ids, read)
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn star_threads(
+    state: State<'_, AppState>,
+    thread_ids: Vec<String>,
+    starred: bool,
+) -> Result<(), String> {
+    state
+        .store
+        .star_threads(&thread_ids, starred)
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn move_threads(
+    state: State<'_, AppState>,
+    thread_ids: Vec<String>,
+    target_kind: String,
+) -> Result<(), String> {
+    state
+        .store
+        .move_threads(&thread_ids, &target_kind)
+        .map_err(err)
+}
+
+#[tauri::command]
 async fn toggle_star(state: State<'_, AppState>, thread_id: String) -> Result<bool, String> {
     state.store.toggle_star(&thread_id).map_err(err)
 }
@@ -73,6 +121,103 @@ async fn unread_total(state: State<'_, AppState>) -> Result<i64, String> {
     state.store.unread_total().map_err(err)
 }
 
+/// Validates credentials against the real server, stores the account and puts
+/// the password into the system keychain.
+#[tauri::command]
+async fn add_account(
+    state: State<'_, AppState>,
+    input: NewAccount,
+) -> Result<Account, String> {
+    let probe = input.clone();
+    tauri::async_runtime::spawn_blocking(move || noct_core::mail::verify_login(&probe))
+        .await
+        .map_err(err)?
+        .map_err(|e| format!("IMAP: {e}"))?;
+
+    let store = state.store.clone();
+    let account = store.add_account(&input).map_err(err)?;
+    secret_entry(&account.email)?
+        .set_password(&input.password)
+        .map_err(err)?;
+    Ok(account)
+}
+
+#[tauri::command]
+async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>, String> {
+    let store = state.store.clone();
+    let accounts = store.accounts_for_sync().map_err(err)?;
+    let mut reports = Vec::with_capacity(accounts.len());
+
+    for account in accounts {
+        let account_id = account.id.clone();
+        let email = account.email.clone();
+
+        let password = match secret_entry(&email).and_then(|entry| entry.get_password().map_err(err)) {
+            Ok(password) => password,
+            Err(error) => {
+                reports.push(SyncReport::failed(&account_id, &email, error));
+                continue;
+            }
+        };
+
+        let worker_store = store.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            noct_core::mail::sync_account(&worker_store, &account, &password)
+        })
+        .await;
+
+        match result {
+            Ok(Ok(report)) => reports.push(report),
+            Ok(Err(error)) => reports.push(SyncReport::failed(&account_id, &email, error)),
+            Err(error) => reports.push(SyncReport::failed(&account_id, &email, error)),
+        }
+    }
+
+    Ok(reports)
+}
+
+#[tauri::command]
+async fn sync_account(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<SyncReport, String> {
+    let store = state.store.clone();
+    let account = store
+        .get_account(&account_id)
+        .map_err(err)?
+        .ok_or_else(|| "аккаунт не найден".to_string())?;
+    let password = secret_entry(&account.email)?.get_password().map_err(err)?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        noct_core::mail::sync_account(&store, &account, &password)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
+}
+
+/// Dev convenience: `NOCTPOST_IMPORT=/path/accounts.json` adds accounts on
+/// launch (settings and passwords included). The file stays outside the repo.
+fn import_accounts(store: &Store, path: &str) {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(items) = serde_json::from_str::<Vec<NewAccount>>(&raw) else {
+        return;
+    };
+    for input in items {
+        if store.account_exists(&input.email).unwrap_or(true) {
+            continue;
+        }
+        let Ok(account) = store.add_account(&input) else {
+            continue;
+        };
+        if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, &account.email) {
+            let _ = entry.set_password(&input.password);
+        }
+    }
+}
+
 /// Kept for the composer milestone: this is where a real SMTP submission will
 /// live. For now it only validates and echoes the draft back.
 #[tauri::command]
@@ -90,7 +235,12 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let store = Store::open(dir.join("noctpost.db"))?;
+            let store = Arc::new(Store::open(dir.join("noctpost.db"))?);
+
+            if let Ok(path) = std::env::var("NOCTPOST_IMPORT") {
+                import_accounts(&store, &path);
+            }
+
             app.manage(AppState { store });
             Ok(())
         })
@@ -100,9 +250,15 @@ pub fn run() {
             get_thread,
             search_mail,
             set_thread_read,
+            set_threads_read,
+            star_threads,
+            move_threads,
             toggle_star,
             move_thread,
             unread_total,
+            add_account,
+            sync_all,
+            sync_account,
             queue_outgoing,
         ])
         .run(tauri::generate_context!())

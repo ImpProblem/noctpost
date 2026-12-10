@@ -1,5 +1,7 @@
 import { useEffect } from "react";
+import { AddAccountDialog } from "./components/AddAccountDialog";
 import { CommandPalette } from "./components/CommandPalette";
+import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { LogoMark } from "./components/Icon";
 import { Rail } from "./components/Rail";
 import { Reader } from "./components/Reader";
@@ -14,6 +16,15 @@ import { useMail } from "./state/store";
 export default function App() {
   const ready = useMail((s) => s.ready);
   const init = useMail((s) => s.init);
+  const view = useMail((s) => s.view);
+  const folders = useMail((s) => s.folders);
+  const threads = useMail((s) => s.threads);
+
+  const inboxLike =
+    view === "unified" ||
+    view === "starred" ||
+    folders.find((folder) => folder.id === view)?.kind === "inbox";
+  const mergedEmpty = threads.length === 0 && inboxLike;
 
   useEffect(() => {
     void init();
@@ -41,11 +52,18 @@ export default function App() {
       <div className="workspace">
         <Rail />
         <Sidebar />
-        <ThreadList />
-        <Reader />
+        {mergedEmpty ? (
+          <EmptyWorkspace />
+        ) : (
+          <>
+            <ThreadList />
+            <Reader />
+          </>
+        )}
       </div>
       <StatusBar />
       <CommandPalette />
+      <AddAccountDialog />
       <Toasts />
     </div>
   );

@@ -25,9 +25,7 @@ export function Reader() {
             <div className="empty-icon">
               <Icon name="inbox" size={20} />
             </div>
-            <div className="empty-title">
-              {loading ? "Загружаем письмо…" : "Выберите письмо"}
-            </div>
+            <div className="empty-title">{loading ? "Загружаем письмо…" : "Выберите письмо"}</div>
             <div className="empty-hint">
               <kbd>J</kbd> <kbd>K</kbd> — листать,
               <br />

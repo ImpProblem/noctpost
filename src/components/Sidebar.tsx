@@ -8,7 +8,7 @@ export function Sidebar() {
   const view = useMail((s) => s.view);
   const accountId = useMail((s) => s.accountId);
   const setView = useMail((s) => s.setView);
-  const pushToast = useMail((s) => s.pushToast);
+  const setAddOpen = useMail((s) => s.setAddOpen);
 
   const scoped = accountId ? accounts.filter((a) => a.id === accountId) : accounts;
   const accountIds = new Set(scoped.map((a) => a.id));
@@ -71,7 +71,7 @@ export function Sidebar() {
             className="icon-btn"
             style={{ width: 20, height: 20 }}
             title="Добавить аккаунт"
-            onClick={() => pushToast("Подключение аккаунтов — следующий шаг")}
+            onClick={() => setAddOpen(true)}
           >
             <Icon name="plus" size={13} />
           </button>
@@ -124,7 +124,7 @@ export function Sidebar() {
       </div>
 
       <div className="side-footer">
-        <button className="side-add" onClick={() => pushToast("Подключение аккаунтов — следующий шаг")}>
+        <button className="side-add" onClick={() => setAddOpen(true)}>
           <Icon name="plus" size={14} />
           Добавить аккаунт
         </button>

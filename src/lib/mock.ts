@@ -5,6 +5,7 @@ import type {
   Folder,
   FolderKind,
   Message,
+  NewAccountInput,
   Person,
   SearchHit,
   ThreadDetail,
@@ -38,7 +39,23 @@ interface DemoThread {
   starred?: boolean;
 }
 
-const accounts = demo.accounts as Account[];
+const accounts: Account[] = (demo.accounts as Array<{
+  id: string;
+  name: string;
+  provider: string;
+  email: string;
+  color: string;
+}>).map((a) => ({
+  ...a,
+  username: a.email,
+  imapHost: "",
+  imapPort: 993,
+  imapSecurity: "tls",
+  smtpHost: "",
+  smtpPort: 465,
+  smtpSecurity: "tls",
+  lastSyncAt: 0,
+}));
 const folders: Folder[] = (demo.folders as unknown as Array<Omit<Folder, "unread" | "total">>).map(
   (f) => ({ ...f, unread: 0, total: 0 }),
 );
@@ -210,6 +227,24 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       result = null;
       break;
     }
+    case "set_threads_read": {
+      for (const id of a.threadIds as string[]) readMap.set(id, a.read as boolean);
+      result = null;
+      break;
+    }
+    case "star_threads": {
+      const starred = a.starred as boolean;
+      for (const id of a.threadIds as string[]) {
+        const current = threadOverrides.get(id) ?? {};
+        threadOverrides.set(id, { ...current, starred });
+      }
+      result = null;
+      break;
+    }
+    case "move_threads":
+      for (const id of a.threadIds as string[]) moveThread(id, a.targetKind as string);
+      result = null;
+      break;
     case "toggle_star": {
       const id = a.threadId as string;
       const thread = threads.find((t) => t.id === id);
@@ -228,6 +263,40 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
         .map(toSummary)
         .filter((t) => t.folderKind === "inbox")
         .filter((t) => t.unread).length;
+      break;
+    case "add_account": {
+      const input = a.input as NewAccountInput;
+      const account: Account = {
+        id: `acc-${Date.now()}`,
+        name: input.name,
+        provider: "imap",
+        email: input.email,
+        color: "#f3a648",
+        username: input.username || input.email,
+        imapHost: input.imapHost,
+        imapPort: input.imapPort,
+        imapSecurity: input.imapSecurity,
+        smtpHost: input.smtpHost,
+        smtpPort: input.smtpPort,
+        smtpSecurity: input.smtpSecurity,
+        lastSyncAt: Date.now(),
+      };
+      accounts.push(account);
+      result = account;
+      break;
+    }
+    case "sync_all":
+      result = [];
+      break;
+    case "sync_account":
+      result = {
+        accountId: a.accountId,
+        email: accounts.find((acc) => acc.id === a.accountId)?.email ?? "",
+        fetched: 0,
+        inboxTotal: 0,
+        folders: 0,
+        error: null,
+      };
       break;
     default:
       return Promise.reject(new Error(`mock: unknown command ${cmd}`));

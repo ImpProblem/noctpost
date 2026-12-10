@@ -7,6 +7,8 @@ export interface Toast {
   text: string;
 }
 
+export type BulkAction = "read" | "unread" | "star" | "archive" | "trash";
+
 interface MailState {
   ready: boolean;
   accounts: Account[];
@@ -19,13 +21,26 @@ interface MailState {
   selectedId: string | null;
   detail: ThreadDetail | null;
   detailLoading: boolean;
+  /** Multi-selection in list order, independent from the open thread. */
+  selection: string[];
+  /** Where a Shift-range starts. */
+  selectionAnchor: string | null;
   paletteOpen: boolean;
+  addOpen: boolean;
+  syncing: boolean;
   toasts: Toast[];
   init: () => Promise<void>;
   reload: () => Promise<void>;
+  sync: () => Promise<void>;
+  setAddOpen: (open: boolean) => void;
   setView: (view: string, accountId?: string | null) => Promise<void>;
   setFilters: (patch: Partial<Pick<MailState, "unreadOnly" | "starredOnly">>) => Promise<void>;
   select: (id: string | null) => Promise<void>;
+  clickThread: (id: string, mode: "single" | "toggle" | "range") => Promise<void>;
+  selectAll: () => void;
+  clearSelection: () => void;
+  extendSelection: (delta: number) => Promise<void>;
+  bulk: (action: BulkAction) => Promise<void>;
   openThread: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
   toggleStar: (id: string) => Promise<void>;
@@ -36,6 +51,14 @@ interface MailState {
 }
 
 let toastSeq = 0;
+
+function lettersWord(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return "письмо";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "письма";
+  return "писем";
+}
 
 export const useMail = create<MailState>((set, get) => {
   const currentFilter = () => {
@@ -50,10 +73,25 @@ export const useMail = create<MailState>((set, get) => {
     };
   };
 
+  const pruneSelection = (threads: ThreadSummary[]) => {
+    const ids = new Set(threads.map((t) => t.id));
+    const selection = get().selection.filter((id) => ids.has(id));
+    const anchor = get().selectionAnchor;
+    return {
+      selection,
+      selectionAnchor: anchor && ids.has(anchor) ? anchor : null,
+    };
+  };
+
   const loadThreads = async () => {
     const threads = await api.listThreads(currentFilter());
-    set({ threads });
+    set({ threads, ...pruneSelection(threads) });
     return threads;
+  };
+
+  const selectSingle = async (id: string) => {
+    set({ selection: [id], selectionAnchor: id });
+    await get().select(id);
   };
 
   return {
@@ -68,7 +106,11 @@ export const useMail = create<MailState>((set, get) => {
     selectedId: null,
     detail: null,
     detailLoading: false,
+    selection: [],
+    selectionAnchor: null,
     paletteOpen: false,
+    addOpen: false,
+    syncing: false,
     toasts: [],
 
     init: async () => {
@@ -76,7 +118,8 @@ export const useMail = create<MailState>((set, get) => {
       set({ accounts: boot.accounts, folders: boot.folders });
       const threads = await loadThreads();
       set({ ready: true });
-      if (threads[0]) await get().select(threads[0].id);
+      if (threads[0]) await selectSingle(threads[0].id);
+      if (boot.accounts.some((a) => a.imapHost && a.lastSyncAt === 0)) void get().sync();
     },
 
     reload: async () => {
@@ -85,10 +128,39 @@ export const useMail = create<MailState>((set, get) => {
       await loadThreads();
     },
 
+    sync: async () => {
+      if (get().syncing) return;
+      set({ syncing: true });
+      try {
+        const reports = await api.syncAll();
+        const fetched = reports.reduce((sum, report) => sum + report.fetched, 0);
+        const failed = reports.filter((report) => report.error);
+        await get().reload();
+        if (failed.length > 0) {
+          get().pushToast(`Ошибка синхронизации: ${failed[0].error}`);
+        } else {
+          get().pushToast(fetched > 0 ? `Синхронизировано · ${fetched} писем` : "Новых писем нет");
+        }
+      } catch (error) {
+        get().pushToast(`Ошибка синхронизации: ${String(error)}`);
+      } finally {
+        set({ syncing: false });
+      }
+    },
+
+    setAddOpen: (open) => set({ addOpen: open }),
+
     setView: async (view, accountId = null) => {
-      set({ view, accountId, detail: null, selectedId: null });
+      set({
+        view,
+        accountId,
+        detail: null,
+        selectedId: null,
+        selection: [],
+        selectionAnchor: null,
+      });
       const threads = await loadThreads();
-      if (threads[0]) await get().select(threads[0].id);
+      if (threads[0]) await selectSingle(threads[0].id);
     },
 
     setFilters: async (patch) => {
@@ -126,12 +198,108 @@ export const useMail = create<MailState>((set, get) => {
       }
     },
 
+    clickThread: async (id, mode) => {
+      const { threads, selection, selectionAnchor } = get();
+
+      if (mode === "toggle") {
+        const has = selection.includes(id);
+        set({
+          selection: has ? selection.filter((x) => x !== id) : [...selection, id],
+          selectionAnchor: id,
+        });
+        if (!has) await get().select(id);
+        return;
+      }
+
+      if (mode === "range") {
+        const anchorId = selectionAnchor ?? id;
+        const from = threads.findIndex((t) => t.id === anchorId);
+        const to = threads.findIndex((t) => t.id === id);
+        if (from < 0 || to < 0) {
+          await selectSingle(id);
+          return;
+        }
+        const [lo, hi] = from <= to ? [from, to] : [to, from];
+        set({
+          selection: threads.slice(lo, hi + 1).map((t) => t.id),
+          selectionAnchor: anchorId,
+        });
+        await get().select(id);
+        return;
+      }
+
+      await selectSingle(id);
+    },
+
+    selectAll: () => {
+      const { threads } = get();
+      if (threads.length === 0) return;
+      set({
+        selection: threads.map((t) => t.id),
+        selectionAnchor: threads[0].id,
+      });
+    },
+
+    clearSelection: () => set({ selection: [], selectionAnchor: null }),
+
+    extendSelection: async (delta) => {
+      const { threads, selectedId, selectionAnchor } = get();
+      if (threads.length === 0) return;
+      const currentIndex = Math.max(
+        0,
+        threads.findIndex((t) => t.id === selectedId),
+      );
+      const nextIndex = Math.min(threads.length - 1, Math.max(0, currentIndex + delta));
+      const anchorId = selectionAnchor ?? threads[currentIndex].id;
+      const anchorIndex = threads.findIndex((t) => t.id === anchorId);
+      const [lo, hi] =
+        anchorIndex <= nextIndex ? [anchorIndex, nextIndex] : [nextIndex, anchorIndex];
+      set({
+        selection: threads.slice(Math.max(0, lo), hi + 1).map((t) => t.id),
+        selectionAnchor: anchorId,
+      });
+      await get().select(threads[nextIndex].id);
+    },
+
+    bulk: async (action) => {
+      const ids = get().selection;
+      if (ids.length === 0) return;
+
+      const count = ids.length;
+      if (action === "read" || action === "unread") {
+        await api.setThreadsRead(ids, action === "read");
+      } else if (action === "star") {
+        await api.starThreads(ids, true);
+      } else if (action === "archive") {
+        await api.moveThreads(ids, "archive");
+      } else if (action === "trash") {
+        await api.moveThreads(ids, "trash");
+      }
+
+      set({
+        selection: [],
+        selectionAnchor: null,
+        selectedId: null,
+        detail: null,
+      });
+      await get().reload();
+
+      const labels: Record<BulkAction, string> = {
+        read: "прочитано",
+        unread: "непрочитано",
+        star: "в избранном",
+        archive: "в архиве",
+        trash: "в корзине",
+      };
+      get().pushToast(`${count} ${lettersWord(count)} ${labels[action]}`);
+    },
+
     openThread: async (id) => {
       if (!get().threads.some((t) => t.id === id)) {
         set({ view: "all", accountId: null });
         await loadThreads();
       }
-      await get().select(id);
+      await selectSingle(id);
     },
 
     toggleRead: async (id) => {
@@ -172,6 +340,7 @@ export const useMail = create<MailState>((set, get) => {
       const index = threads.findIndex((t) => t.id === id);
       const neighbour = threads[index + 1] ?? threads[index - 1] ?? null;
       await api.moveThread(id, "archive");
+      set({ selection: [], selectionAnchor: null });
       await get().reload();
       if (get().selectedId === id) await get().select(neighbour?.id ?? null);
       get().pushToast("В архиве");
@@ -183,7 +352,10 @@ export const useMail = create<MailState>((set, get) => {
       const index = threads.findIndex((t) => t.id === selectedId);
       const next = Math.min(threads.length - 1, Math.max(0, index + delta));
       const target = threads[next];
-      if (target && target.id !== selectedId) void get().select(target.id);
+      if (target && target.id !== selectedId) {
+        set({ selection: [target.id], selectionAnchor: target.id });
+        void get().select(target.id);
+      }
     },
 
     setPaletteOpen: (open) => set({ paletteOpen: open }),

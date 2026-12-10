@@ -18,6 +18,36 @@ export interface Account {
   provider: string;
   email: string;
   color: string;
+  username: string;
+  imapHost: string;
+  imapPort: number;
+  imapSecurity: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecurity: string;
+  lastSyncAt: number;
+}
+
+export interface NewAccountInput {
+  name: string;
+  email: string;
+  password: string;
+  username?: string | null;
+  imapHost: string;
+  imapPort: number;
+  imapSecurity: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecurity: string;
+}
+
+export interface SyncReport {
+  accountId: string;
+  email: string;
+  fetched: number;
+  inboxTotal: number;
+  folders: number;
+  error: string | null;
 }
 
 export interface Folder {
