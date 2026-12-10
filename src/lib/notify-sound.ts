@@ -52,9 +52,9 @@ export function primeNewMailSound(): void {
   void loadBuffers();
 }
 
-export function playNewMailSound(): void {
+export function playNewMailSound(force = false): void {
   const now = Date.now();
-  if (now - lastPlayedAt < MIN_GAP_MS) return;
+  if (!force && now - lastPlayedAt < MIN_GAP_MS) return;
   lastPlayedAt = now;
 
   void (async () => {

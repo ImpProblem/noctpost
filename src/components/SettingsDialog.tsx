@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { APP_VERSION } from "../lib/app-info";
+import { playNewMailSound } from "../lib/notify-sound";
 import { useMail } from "../state/store";
 import { Icon } from "./Icon";
 
@@ -96,6 +97,13 @@ export function SettingsDialog() {
                   Системное уведомление, когда окно не в фокусе
                 </div>
               </div>
+              <button
+                className="btn"
+                style={{ marginRight: 10 }}
+                onClick={() => playNewMailSound(true)}
+              >
+                Проверить звук
+              </button>
               <button
                 className={`toggle${notificationsEnabled ? " on" : ""}`}
                 title={notificationsEnabled ? "Выключить уведомления" : "Включить уведомления"}
