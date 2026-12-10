@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffcf8a"/>
+      <stop offset="0.55" stop-color="#f3a648"/>
+      <stop offset="1" stop-color="#d97b22"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.3" cy="0.2" r="0.9">
+      <stop offset="0" stop-color="#fff2d8" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#fff2d8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="232" fill="url(#glow)"/>
+
+  <g fill="none" stroke="#23150a" stroke-width="58" stroke-linecap="round">
+    <circle cx="372" cy="440" r="146"/>
+    <circle cx="652" cy="440" r="146"/>
+  </g>
+  <g fill="#23150a">
+    <circle cx="372" cy="452" r="34"/>
+    <circle cx="652" cy="452" r="34"/>
+  </g>
+
+  <path d="M512 590 L566 690 L458 690 Z" fill="#23150a"/>
+
+  <g fill="none" stroke="#23150a" stroke-width="40" stroke-linecap="round" opacity="0.85">
+    <path d="M300 250 C 360 214, 430 214, 470 244"/>
+    <path d="M724 250 C 664 214, 594 214, 554 244"/>
+  </g>
+</svg>

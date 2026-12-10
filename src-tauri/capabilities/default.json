@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Core window permissions for the main noctpost window.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

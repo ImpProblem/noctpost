@@ -1,0 +1,236 @@
+import demo from "../../data/demo.json";
+import type {
+  Account,
+  Bootstrap,
+  Folder,
+  FolderKind,
+  Message,
+  Person,
+  SearchHit,
+  ThreadDetail,
+  ThreadFilter,
+  ThreadSummary,
+} from "../types";
+
+interface DemoMessage {
+  id: string;
+  threadId: string;
+  accountId: string;
+  from: Person;
+  to?: Person[];
+  cc?: Person[];
+  subject: string;
+  bodyText: string;
+  bodyHtml?: string | null;
+  date: string;
+  unread?: boolean;
+  hasAttachments?: boolean;
+}
+
+interface DemoThread {
+  id: string;
+  accountId: string;
+  folderId: string;
+  subject: string;
+  snippet: string;
+  participants: Person[];
+  labels?: string[];
+  starred?: boolean;
+}
+
+const accounts = demo.accounts as Account[];
+const folders: Folder[] = (demo.folders as unknown as Array<Omit<Folder, "unread" | "total">>).map(
+  (f) => ({ ...f, unread: 0, total: 0 }),
+);
+const threads = demo.threads as unknown as DemoThread[];
+const messages = demo.messages as unknown as DemoMessage[];
+
+const readMap = new Map<string, boolean>();
+const threadOverrides = new Map<string, { folderId?: string; starred?: boolean }>();
+
+function messagesOf(threadId: string): DemoMessage[] {
+  return messages.filter((m) => m.threadId === threadId).sort((a, b) => dateMs(a.date) - dateMs(b.date));
+}
+
+function dateMs(value: string): number {
+  return Date.parse(value);
+}
+
+function isUnread(message: DemoMessage, threadId: string): boolean {
+  const override = readMap.get(threadId);
+  if (override === true) return false;
+  if (override === false) return true;
+  return message.unread === true;
+}
+
+function folderOf(id: string): Folder | undefined {
+  return folders.find((f) => f.id === id);
+}
+
+function toSummary(thread: DemoThread): ThreadSummary {
+  const msgs = messagesOf(thread.id);
+  const folder = folderOf(threadOverrides.get(thread.id)?.folderId ?? thread.folderId);
+  const account = accounts.find((a) => a.id === thread.accountId);
+  const unread = msgs.some((m) => isUnread(m, thread.id));
+  return {
+    id: thread.id,
+    accountId: thread.accountId,
+    accountColor: account?.color ?? "#888",
+    folderId: folder?.id ?? thread.folderId,
+    folderKind: (folder?.kind ?? "inbox") as FolderKind,
+    subject: thread.subject,
+    snippet: thread.snippet,
+    participants: thread.participants,
+    labels: thread.labels ?? [],
+    lastMessageAt: Math.max(0, ...msgs.map((m) => dateMs(m.date))),
+    unread,
+    starred: threadOverrides.get(thread.id)?.starred ?? thread.starred ?? false,
+    hasAttachments: msgs.some((m) => m.hasAttachments),
+    messageCount: msgs.length,
+  };
+}
+
+function matchesView(summary: ThreadSummary, view: string): boolean {
+  switch (view) {
+    case "unified":
+      return summary.folderKind === "inbox";
+    case "starred":
+      return summary.starred && summary.folderKind !== "trash";
+    case "sent":
+      return summary.folderKind === "sent";
+    case "drafts":
+      return summary.folderKind === "drafts";
+    case "archive":
+      return summary.folderKind === "archive";
+    case "trash":
+      return summary.folderKind === "trash";
+    case "spam":
+      return summary.folderKind === "spam";
+    case "all":
+      return true;
+    default:
+      return summary.folderId === view;
+  }
+}
+
+function bootstrap(): Bootstrap {
+  const withCounts = folders.map((f) => {
+    const items = threads.map(toSummary).filter((t) => t.folderId === f.id);
+    return { ...f, total: items.length, unread: items.filter((t) => t.unread).length };
+  });
+  return { accounts, folders: withCounts };
+}
+
+function listThreads(filter: ThreadFilter): ThreadSummary[] {
+  return threads
+    .map(toSummary)
+    .filter((t) => matchesView(t, filter.view))
+    .filter((t) => !filter.accountId || t.accountId === filter.accountId)
+    .filter((t) => !filter.unreadOnly || t.unread)
+    .filter((t) => !filter.starredOnly || t.starred)
+    .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+    .slice(filter.offset ?? 0, (filter.offset ?? 0) + (filter.limit || 200));
+}
+
+function getThread(threadId: string): ThreadDetail | null {
+  const thread = threads.find((t) => t.id === threadId);
+  if (!thread) return null;
+  const summary = toSummary(thread);
+  const detail: Message[] = messagesOf(threadId).map((m) => ({
+    id: m.id,
+    threadId: m.threadId,
+    accountId: m.accountId,
+    from: m.from,
+    to: m.to ?? [],
+    cc: m.cc ?? [],
+    subject: m.subject,
+    bodyText: m.bodyText,
+    bodyHtml: m.bodyHtml ?? null,
+    date: dateMs(m.date),
+    unread: isUnread(m, threadId),
+    hasAttachments: m.hasAttachments ?? false,
+  }));
+  return { thread: summary, messages: detail };
+}
+
+function search(query: string, limit: number): SearchHit[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  const hits: SearchHit[] = [];
+  for (const m of messages) {
+    const haystack = `${m.subject}\n${m.bodyText}\n${m.from.name} ${m.from.email}`.toLowerCase();
+    const at = haystack.indexOf(needle);
+    if (at < 0) continue;
+    const body = m.bodyText.replace(/\s+/g, " ");
+    const bodyAt = body.toLowerCase().indexOf(needle);
+    const snippet =
+      bodyAt < 0
+        ? body.slice(0, 120)
+        : `…${body.slice(Math.max(0, bodyAt - 50), bodyAt + 90)}…`;
+    hits.push({
+      threadId: m.threadId,
+      messageId: m.id,
+      subject: m.subject,
+      sender: m.from.name,
+      snippet,
+      date: dateMs(m.date),
+    });
+  }
+  return hits.sort((a, b) => b.date - a.date).slice(0, limit);
+}
+
+function moveThread(threadId: string, targetKind: string) {
+  const thread = threads.find((t) => t.id === threadId);
+  if (!thread) return;
+  const target = folders.find((f) => f.accountId === thread.accountId && f.kind === targetKind);
+  if (!target) return;
+  const current = threadOverrides.get(threadId) ?? {};
+  threadOverrides.set(threadId, { ...current, folderId: target.id });
+}
+
+export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const a = (args ?? {}) as Record<string, unknown>;
+  let result: unknown;
+  switch (cmd) {
+    case "bootstrap":
+      result = bootstrap();
+      break;
+    case "list_threads":
+      result = listThreads(a.filter as ThreadFilter);
+      break;
+    case "get_thread":
+      result = getThread(a.threadId as string);
+      break;
+    case "search_mail":
+      result = search(a.query as string, (a.limit as number) ?? 60);
+      break;
+    case "set_thread_read": {
+      const id = a.threadId as string;
+      readMap.set(id, a.read as boolean);
+      result = null;
+      break;
+    }
+    case "toggle_star": {
+      const id = a.threadId as string;
+      const thread = threads.find((t) => t.id === id);
+      const current = threadOverrides.get(id) ?? {};
+      const next = !(current.starred ?? thread?.starred ?? false);
+      threadOverrides.set(id, { ...current, starred: next });
+      result = next;
+      break;
+    }
+    case "move_thread":
+      moveThread(a.threadId as string, a.targetKind as string);
+      result = null;
+      break;
+    case "unread_total":
+      result = threads
+        .map(toSummary)
+        .filter((t) => t.folderKind === "inbox")
+        .filter((t) => t.unread).length;
+      break;
+    default:
+      return Promise.reject(new Error(`mock: unknown command ${cmd}`));
+  }
+  return Promise.resolve(result as T);
+}

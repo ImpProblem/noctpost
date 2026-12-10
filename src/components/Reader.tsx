@@ -1,0 +1,205 @@
+import { useMail } from "../state/store";
+import {
+  avatarColor,
+  displayName,
+  formatFullDate,
+  initials,
+  participantLine,
+} from "../lib/format";
+import { Icon, StarIcon } from "./Icon";
+
+export function Reader() {
+  const detail = useMail((s) => s.detail);
+  const loading = useMail((s) => s.detailLoading);
+  const accounts = useMail((s) => s.accounts);
+  const pushToast = useMail((s) => s.pushToast);
+  const archive = useMail((s) => s.archive);
+  const toggleStar = useMail((s) => s.toggleStar);
+  const step = useMail((s) => s.step);
+
+  if (!detail) {
+    return (
+      <section className="reader-pane">
+        <div className="reader-empty">
+          <div className="empty-card">
+            <div className="empty-icon">
+              <Icon name="inbox" size={20} />
+            </div>
+            <div className="empty-title">
+              {loading ? "Загружаем письмо…" : "Выберите письмо"}
+            </div>
+            <div className="empty-hint">
+              <kbd>J</kbd> <kbd>K</kbd> — листать,
+              <br />
+              <kbd>⌘K</kbd> — поиск и команды
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const { thread, messages } = detail;
+  const account = accounts.find((a) => a.id === thread.accountId);
+  const people = messages.flatMap((m) => [m.from, ...m.to]);
+  const latest = messages[messages.length - 1];
+  const ownEmails = new Set(accounts.map((a) => a.email));
+
+  // "кому: мне" reads better than "кому: Я" in a one-to-one thread.
+  const recipients = (list: typeof messages[number]["to"]) => {
+    if (list.length === 1 && ownEmails.has(list[0].email)) return "мне";
+    return participantLine(list);
+  };
+
+  return (
+    <section className="reader-pane">
+      <div className="reader-toolbar">
+        <button
+          className="action primary"
+          title="Ответить"
+          onClick={() => pushToast("Композер появится в следующей сборке")}
+        >
+          <Icon name="reply" size={15} />
+          Ответить
+          <kbd>R</kbd>
+        </button>
+        <button
+          className="action"
+          title="Ответить всем"
+          onClick={() => pushToast("Композер появится в следующей сборке")}
+        >
+          <Icon name="reply-all" size={15} />
+          <kbd>A</kbd>
+        </button>
+        <button
+          className="action"
+          title="Переслать"
+          onClick={() => pushToast("Композер появится в следующей сборке")}
+        >
+          <Icon name="forward" size={15} />
+        </button>
+
+        <div className="spacer" />
+
+        <button
+          className={`action icon-only${thread.starred ? " primary" : ""}`}
+          title="В избранное (S)"
+          onClick={() => void toggleStar(thread.id)}
+        >
+          <StarIcon filled={thread.starred} size={15} />
+        </button>
+        <button
+          className="action icon-only"
+          title="В архив (E)"
+          onClick={() => void archive(thread.id)}
+        >
+          <Icon name="archive" size={15} />
+        </button>
+        <button
+          className="action icon-only"
+          title="Отложить (H)"
+          onClick={() => pushToast("Отложить — скоро")}
+        >
+          <Icon name="clock" size={15} />
+        </button>
+        <button
+          className="action icon-only"
+          title="Удалить"
+          onClick={() => pushToast("Удаление — скоро")}
+        >
+          <Icon name="trash" size={15} />
+        </button>
+        <button className="action icon-only" title="Ещё" onClick={() => pushToast("Меню письма — скоро")}>
+          <Icon name="more" size={15} />
+        </button>
+      </div>
+
+      <div className="reader-scroll">
+        <div className="reader-doc">
+          <div className="reader-head">
+            <h1 className="subject">{thread.subject}</h1>
+            <div className="reader-meta">
+              {account && (
+                <span className="account-chip">
+                  <span className="d" style={{ background: account.color }} />
+                  {account.name}
+                </span>
+              )}
+              <span>{participantLine(people)}</span>
+              <span className="sep-dot" />
+              <span>
+                {thread.messageCount}{" "}
+                {thread.messageCount === 1 ? "письмо" : thread.messageCount < 5 ? "письма" : "писем"}
+              </span>
+              {thread.labels.map((label) => (
+                <span key={label} className="label-chip">
+                  {label}
+                </span>
+              ))}
+              <span className="sep-dot" />
+              <span>{formatFullDate(latest?.date ?? thread.lastMessageAt)}</span>
+            </div>
+          </div>
+
+          {messages.map((message, index) => (
+            <article className="msg" key={message.id}>
+              <div className="msg-head">
+                <div
+                  className="msg-avatar"
+                  style={{ background: avatarColor(message.from.email) }}
+                >
+                  {initials(message.from.name, message.from.email)}
+                </div>
+                <div className="msg-who">
+                  <div className="msg-name">
+                    {displayName(message.from)}
+                    <span className="msg-email">{message.from.email}</span>
+                  </div>
+                  <div className="msg-recipients">
+                    {message.to.length > 0 && `кому: ${recipients(message.to)}`}
+                    {message.cc.length > 0 && ` · копия: ${participantLine(message.cc)}`}
+                  </div>
+                </div>
+                <span className="msg-time">{formatFullDate(message.date)}</span>
+              </div>
+
+              <div className="msg-body">{message.bodyText}</div>
+
+              {message.hasAttachments && (
+                <div className="msg-attachment">
+                  <Icon name="paperclip" size={14} />
+                  Вложение
+                </div>
+              )}
+
+              {index === messages.length - 1 && (
+                <div style={{ marginTop: 16 }}>
+                  <button
+                    className="action"
+                    onClick={() => pushToast("Композер появится в следующей сборке")}
+                  >
+                    <Icon name="reply" size={14} />
+                    Ответить
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+
+          <div style={{ marginTop: 24, display: "flex", gap: 8, justifyContent: "center" }}>
+            <button className="action" onClick={() => step(-1)}>
+              <Icon name="chevron-down" size={14} style={{ transform: "rotate(90deg)" }} />
+              Предыдущее
+              <kbd>K</kbd>
+            </button>
+            <button className="action" onClick={() => step(1)}>
+              Следующее
+              <kbd>J</kbd>
+              <Icon name="chevron-right" size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

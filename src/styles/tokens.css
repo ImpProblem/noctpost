@@ -1,0 +1,50 @@
+:root {
+  /* Surfaces */
+  --app: #090b0e;
+  --side: #0d1014;
+  --list: #101317;
+  --reader: #0b0d11;
+  --raised: #171b21;
+  --raised-2: #1d222a;
+
+  /* Lines */
+  --border: rgba(255, 255, 255, 0.07);
+  --border-soft: rgba(255, 255, 255, 0.045);
+  --border-strong: rgba(255, 255, 255, 0.13);
+
+  /* Text */
+  --text: #e9ecf1;
+  --text-2: #a2aab7;
+  --text-3: #6a7280;
+  --text-4: #4a515d;
+
+  /* Accent */
+  --accent: #f3a648;
+  --accent-strong: #ffb75f;
+  --accent-soft: rgba(243, 166, 72, 0.13);
+  --accent-line: rgba(243, 166, 72, 0.28);
+  --danger: #ff6b6b;
+
+  /* States */
+  --hover: rgba(255, 255, 255, 0.04);
+  --active: rgba(255, 255, 255, 0.07);
+  --focus-ring: rgba(243, 166, 72, 0.45);
+
+  --radius-sm: 6px;
+  --radius: 9px;
+  --radius-lg: 14px;
+
+  --shadow-pop: 0 24px 80px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.4);
+
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI",
+    system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+
+  --titlebar-h: 52px;
+  --statusbar-h: 26px;
+  --rail-w: 56px;
+  --sidebar-w: 244px;
+  --list-w: 404px;
+
+  color-scheme: dark;
+}

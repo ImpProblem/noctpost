@@ -1,0 +1,35 @@
+import { useMail } from "../state/store";
+
+export function StatusBar() {
+  const accounts = useMail((s) => s.accounts);
+  const folders = useMail((s) => s.folders);
+  const unread = folders.filter((f) => f.kind === "inbox").reduce((sum, f) => sum + f.unread, 0);
+
+  return (
+    <footer className="statusbar">
+      <span className="sync-dot" />
+      <span>
+        Синхронизировано · {accounts.length}{" "}
+        {accounts.length === 1 ? "аккаунт" : accounts.length < 5 ? "аккаунта" : "аккаунтов"} ·{" "}
+        {unread} непрочитанных
+      </span>
+      <div className="status-right">
+        <span>
+          <kbd>J</kbd> <kbd>K</kbd> навигация
+        </span>
+        <span>
+          <kbd>E</kbd> архив
+        </span>
+        <span>
+          <kbd>S</kbd> избранное
+        </span>
+        <span>
+          <kbd>U</kbd> прочитано
+        </span>
+        <span>
+          <kbd>⌘K</kbd> команды
+        </span>
+      </div>
+    </footer>
+  );
+}
