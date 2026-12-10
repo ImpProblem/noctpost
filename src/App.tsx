@@ -92,7 +92,8 @@ export default function App() {
         if (!recent || duplicate) return;
         lastNotified = { id: fresh.id, at: now };
 
-        state.pushToast("Новое письмо");
+        const accountName = state.accounts.find((account) => account.id === fresh.accountId)?.name;
+        state.pushToast(accountName ? `Новое письмо · ${accountName}` : "Новое письмо");
 
         const enabled = useMail.getState().notificationsEnabled;
         const focused = await getCurrentWindow()
