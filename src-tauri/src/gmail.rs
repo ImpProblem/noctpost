@@ -24,7 +24,7 @@ pub const DEFAULT_CLIENT_ID: &str =
 
 /// Installed-app clients still have to send this on the token endpoint.
 /// Set `GOOGLE_CLIENT_SECRET` to override.
-pub const DEFAULT_CLIENT_SECRET: &str = "";
+pub const DEFAULT_CLIENT_SECRET: &str = env!("GOOGLE_CLIENT_SECRET");
 
 static SYNCING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 static QUOTA_HIT: AtomicBool = AtomicBool::new(false);

@@ -50,6 +50,10 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "signingIdentity": "Apple Development: impproblem@gmail.com (6UJ34KUKP2)",
+      "hardenedRuntime": false
+    }
   }
 }
