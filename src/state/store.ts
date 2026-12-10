@@ -35,6 +35,8 @@ export interface ComposerDraft {
 export interface Toast {
   id: number;
   text: string;
+  actionLabel?: string;
+  action?: () => void;
 }
 
 export type BulkAction = "read" | "unread" | "star" | "archive" | "trash";
@@ -107,6 +109,7 @@ interface MailState {
   step: (delta: number) => void;
   setPaletteOpen: (open: boolean) => void;
   pushToast: (text: string) => void;
+  pushToastAction: (text: string, label: string, run: () => void) => void;
 }
 
 let toastSeq = 0;
@@ -403,32 +406,41 @@ export const useMail = create<MailState>((set, get) => {
         return;
       }
 
-      set({ composer: { ...draft, sending: true, error: undefined } });
-      try {
-        const threadId = await api.sendMessage({
-          accountId: draft.accountId,
-          to,
-          cc: splitAddresses(draft.cc),
-          bcc: [],
-          subject: draft.subject,
-          body: draft.body,
-          threadId: draft.threadId,
-          attachments: draft.attachments.map((file) => file.path),
-        });
-        persistDraft(null);
-        set({ composer: null });
-        await get().reload();
-        if (threadId) await get().select(threadId);
-        get().pushToast("Письмо отправлено");
-      } catch (error) {
-        set({
-          composer: {
-            ...draft,
-            sending: false,
-            error: String(error),
-          },
-        });
-      }
+      const snapshot: ComposerDraft = { ...draft, sending: false };
+      persistDraft(null);
+      set({ composer: null });
+
+      const deliver = async () => {
+        try {
+          const threadId = await api.sendMessage({
+            accountId: snapshot.accountId,
+            to,
+            cc: splitAddresses(snapshot.cc),
+            bcc: [],
+            subject: snapshot.subject,
+            body: snapshot.body,
+            threadId: snapshot.threadId,
+            attachments: snapshot.attachments.map((file) => file.path),
+          });
+          await get().reload();
+          if (threadId && get().threads.some((thread) => thread.id === threadId)) {
+            await get().select(threadId);
+          }
+          get().pushToast("Письмо отправлено");
+        } catch (error) {
+          const restored = { ...snapshot, sending: false, error: String(error) };
+          persistDraft(restored);
+          set({ composer: restored });
+          get().pushToast("Не отправлено: проверьте ошибку в письме");
+        }
+      };
+
+      const timer = window.setTimeout(() => void deliver(), 5000);
+      get().pushToastAction("Отправка через 5 секунд", "Отменить", () => {
+        window.clearTimeout(timer);
+        persistDraft(snapshot);
+        set({ composer: snapshot });
+      });
     },
 
     openSnooze: (ids) => {
@@ -717,6 +729,14 @@ export const useMail = create<MailState>((set, get) => {
       window.setTimeout(() => {
         set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
       }, 2600);
+    },
+
+    pushToastAction: (text, label, run) => {
+      const id = ++toastSeq;
+      set((s) => ({ toasts: [...s.toasts, { id, text, actionLabel: label, action: run }] }));
+      window.setTimeout(() => {
+        set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+      }, 5200);
     },
   };
 });

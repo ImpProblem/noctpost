@@ -2264,3 +2264,25 @@ html.platform-mac .sidebar {
   line-height: 1.6;
   color: var(--text-3);
 }
+
+.toast-action {
+  margin-left: 8px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 11.5px;
+  font-weight: 620;
+}
+
+.toast-action:hover {
+  background: rgba(139, 92, 246, 0.26);
+}
+
+.toast {
+  pointer-events: auto;
+}
+
+.toast-layer {
+  pointer-events: none;
+}
