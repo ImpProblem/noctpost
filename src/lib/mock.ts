@@ -411,6 +411,12 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
         .filter((t) => t.folderKind === "inbox")
         .filter((t) => t.unread).length;
       break;
+    case "remove_account": {
+      const index = accounts.findIndex((account) => account.id === a.accountId);
+      if (index >= 0) accounts.splice(index, 1);
+      result = null;
+      break;
+    }
     case "add_account": {
       const input = a.input as NewAccountInput;
       const account: Account = {

@@ -52,6 +52,7 @@ export const api = {
   deleteRule: (ruleId: string) => call<null>("delete_rule", { ruleId }),
   unreadTotal: () => call<number>("unread_total"),
   addAccount: (input: NewAccountInput) => call<Account>("add_account", { input }),
+  removeAccount: (accountId: string) => call<null>("remove_account", { accountId }),
   syncAll: () => call<SyncReport[]>("sync_all"),
   syncAccount: (accountId: string) => call<SyncReport>("sync_account", { accountId }),
 };

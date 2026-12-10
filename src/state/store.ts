@@ -63,6 +63,10 @@ interface MailState {
   accountViews: AccountViewCount[];
   snoozeOpen: boolean;
   snoozeTargets: string[];
+  settingsOpen: boolean;
+  openSettings: () => void;
+  closeSettings: () => void;
+  removeAccount: (id: string) => Promise<void>;
   rules: Rule[];
   rulesOpen: boolean;
   openRules: () => Promise<void>;
@@ -197,6 +201,7 @@ export const useMail = create<MailState>((set, get) => {
     accountViews: [],
     snoozeOpen: false,
     snoozeTargets: [],
+    settingsOpen: false,
     rules: [],
     rulesOpen: false,
     composer: null,
@@ -269,6 +274,19 @@ export const useMail = create<MailState>((set, get) => {
       } catch {
         // private mode, ignore
       }
+    },
+
+    openSettings: () => set({ settingsOpen: true }),
+    closeSettings: () => set({ settingsOpen: false }),
+
+    removeAccount: async (id) => {
+      await api.removeAccount(id);
+      await get().reload();
+      const state = get();
+      if (state.view !== "unified" && !state.threads.some((t) => t.id === state.selectedId)) {
+        await state.select(state.threads[0]?.id ?? null);
+      }
+      get().pushToast("Аккаунт удалён");
     },
 
     openRules: async () => {

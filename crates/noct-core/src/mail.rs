@@ -168,6 +168,23 @@ pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<
         }
     }
 
+    // Mirror server-side deletions: a message gone from INBOX should not
+    // linger locally after it was moved or deleted in another client.
+    if let Ok(remote) = session.uid_search("ALL") {
+        let remote: std::collections::HashSet<u32> = remote.into_iter().collect();
+        let local = store.folder_uids(&account.id, "INBOX")?;
+        let stale: Vec<i64> = local
+            .into_iter()
+            .filter(|uid| !remote.contains(&(*uid as u32)))
+            .collect();
+        if !stale.is_empty() {
+            let removed = store.delete_messages(&account.id, "INBOX", &stale)?;
+            if removed > 0 {
+                eprintln!("sync {}: -{} removed", account.email, removed);
+            }
+        }
+    }
+
     if fetched > 0 {
         eprintln!(
             "sync {}: +{} (full={}, window={})",

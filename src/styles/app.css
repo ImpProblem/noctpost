@@ -2165,3 +2165,102 @@ html.platform-mac .sidebar {
 .rule-input option {
   background: #12161c;
 }
+
+/* -------------------------------------------------------------- settings */
+
+.settings {
+  width: min(680px, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-body {
+  overflow: auto;
+  padding: 4px 18px 18px;
+}
+
+.settings-section {
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-section:last-child {
+  border-bottom: none;
+}
+
+.settings-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-4);
+  margin-bottom: 8px;
+}
+
+.settings-empty {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.settings-account {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 4px;
+  border-radius: 8px;
+}
+
+.settings-account:hover {
+  background: var(--hover);
+}
+
+.settings-account-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-account-name {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.settings-account-email {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.settings-account-provider {
+  font-size: 10.5px;
+  color: var(--text-4);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.shortcuts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 18px;
+}
+
+.shortcut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.shortcut kbd {
+  min-width: 42px;
+  text-align: center;
+}
+
+.settings-about {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-3);
+}

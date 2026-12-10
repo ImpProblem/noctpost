@@ -698,6 +698,13 @@ impl Store {
         })
     }
 
+    pub fn remove_account(&self, account_id: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute("DELETE FROM accounts WHERE id = ?1", params![account_id])?;
+        conn.execute("DELETE FROM rules WHERE account_id = ?1", params![account_id])?;
+        Ok(())
+    }
+
     pub fn upsert_folder(
         &self,
         account_id: &str,
@@ -1125,6 +1132,49 @@ impl Store {
             params![folder_id, uid_validity, last_uid],
         )?;
         Ok(())
+    }
+
+    /// UIDs stored locally for a mailbox.
+    pub fn folder_uids(&self, account_id: &str, mailbox: &str) -> Result<Vec<i64>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(
+            "SELECT uid FROM messages WHERE account_id = ?1 AND mailbox = ?2 AND uid > 0",
+        )?;
+        let uids = stmt
+            .query_map(params![account_id, mailbox], |r| r.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(uids)
+    }
+
+    /// Removes messages that no longer exist on the server, then cleans up
+    /// threads left without messages.
+    pub fn delete_messages(
+        &self,
+        account_id: &str,
+        mailbox: &str,
+        uids: &[i64],
+    ) -> Result<usize> {
+        if uids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let placeholders = vec!["?"; uids.len()].join(",");
+        let sql = format!(
+            "DELETE FROM messages WHERE account_id = ? AND mailbox = ? AND uid IN ({placeholders})"
+        );
+        let mut args: Vec<Value> = vec![
+            Value::Text(account_id.to_string()),
+            Value::Text(mailbox.to_string()),
+        ];
+        args.extend(uids.iter().map(|uid| Value::Integer(*uid)));
+        let removed = tx.execute(&sql, params_from_iter(args))?;
+        tx.execute(
+            "DELETE FROM threads WHERE id NOT IN (SELECT thread_id FROM messages)",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(removed)
     }
 
     /// (account_id, mailbox, uid) for messages of the given threads.
@@ -1694,6 +1744,41 @@ mod tests {
         let detail = store.get_thread(&thread_id).unwrap().unwrap();
         assert_eq!(detail.messages.len(), 1);
         assert_eq!(detail.messages[0].to[0].email, "anna@example.com");
+    }
+
+    #[test]
+    fn deleting_messages_cleans_empty_threads() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let folder = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        for (uid, key) in [(1, "один"), (2, "два")] {
+            store
+                .upsert_incoming(&IncomingMessage {
+                    id: format!("{}:INBOX:{}", account.id, uid),
+                    account_id: account.id.clone(),
+                    folder_id: folder.clone(),
+                    mailbox: "INBOX".to_string(),
+                    uid,
+                    thread_key: key.to_string(),
+                    subject: key.to_string(),
+                    from: Person::new("Анна", "anna@example.com"),
+                    to: vec![],
+                    cc: vec![],
+                    body_text: "Текст".to_string(),
+                    body_html: None,
+                    date: 1_700_000_000_000 + uid,
+                    unread: false,
+                    has_attachments: false,
+                    message_id_header: None,
+                    attachments: vec![],
+                })
+                .unwrap();
+        }
+        assert_eq!(store.list_threads(&ThreadFilter::inbox()).unwrap().len(), 2);
+        store.delete_messages(&account.id, "INBOX", &[1]).unwrap();
+        assert_eq!(store.list_threads(&ThreadFilter::inbox()).unwrap().len(), 1);
     }
 
     #[test]

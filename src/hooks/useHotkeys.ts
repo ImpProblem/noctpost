@@ -29,6 +29,15 @@ export function useHotkeys() {
         return;
       }
       if (typing || state.paletteOpen || state.snoozeOpen || state.composer) return;
+      if (meta) {
+        const digit = /^Digit([1-7])$/.exec(code);
+        if (digit) {
+          event.preventDefault();
+          const views = ["unified", "snoozed", "starred", "drafts", "sent", "archive", "trash"];
+          void state.setView(views[Number(digit[1]) - 1]);
+          return;
+        }
+      }
       if (meta && code === "KeyA") {
         event.preventDefault();
         state.selectAll();

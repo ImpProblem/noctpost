@@ -29,6 +29,7 @@ export function CommandPalette() {
   const setAddOpen = useMail((s) => s.setAddOpen);
   const openComposer = useMail((s) => s.openComposer);
   const openRules = useMail((s) => s.openRules);
+  const openSettings = useMail((s) => s.openSettings);
   const openThread = useMail((s) => s.openThread);
   const pushToast = useMail((s) => s.pushToast);
 
@@ -104,10 +105,10 @@ export function CommandPalette() {
         id: "settings",
         label: "Настройки",
         icon: "settings",
-        run: () => pushToast("Настройки — в следующей сборке"),
+        run: () => openSettings(),
       },
     ],
-    [openComposer, openRules, pushToast, reload, setAddOpen, setFilters, setView],
+    [openComposer, openRules, openSettings, pushToast, reload, setAddOpen, setFilters, setView],
   );
 
   const filteredActions = useMemo(() => {

@@ -1,0 +1,111 @@
+import { useState } from "react";
+import { useMail } from "../state/store";
+import { Icon } from "./Icon";
+
+const SHORTCUTS: Array<[string, string]> = [
+  ["J / K", "вниз / вверх"],
+  ["⇧ J / ⇧ K", "выделить диапазон"],
+  ["⌘ A", "выделить всё"],
+  ["E", "в архив"],
+  ["L", "отложить"],
+  ["S", "в избранное"],
+  ["U", "прочитано"],
+  ["C", "новое письмо"],
+  ["R / A / F", "ответ / всем / переслать"],
+  ["⌘ ⏎", "отправить"],
+  ["⌘ K", "поиск и команды"],
+  ["⌘ 1…7", "переключить папку"],
+];
+
+export function SettingsDialog() {
+  const open = useMail((s) => s.settingsOpen);
+  const close = useMail((s) => s.closeSettings);
+  const accounts = useMail((s) => s.accounts);
+  const removeAccount = useMail((s) => s.removeAccount);
+  const sync = useMail((s) => s.sync);
+
+  const [confirming, setConfirming] = useState<string | null>(null);
+
+  if (!open) return null;
+
+  return (
+    <div className="dialog-overlay" onMouseDown={close}>
+      <div className="dialog settings" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="dialog-head">
+          <div className="dialog-icon">
+            <Icon name="settings" size={17} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div className="dialog-title">Настройки</div>
+            <div className="dialog-sub">Аккаунты, горячие клавиши, о сборке</div>
+          </div>
+          <button className="icon-btn" title="Закрыть (Esc)" onClick={close}>
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+
+        <div className="settings-body">
+          <div className="settings-section">
+            <div className="settings-label">
+              Аккаунты
+              <button className="btn" onClick={() => void sync()}>
+                <Icon name="refresh" size={12} />
+                Синхронизировать все
+              </button>
+            </div>
+
+            {accounts.length === 0 && (
+              <div className="settings-empty">Нет подключённых аккаунтов.</div>
+            )}
+
+            {accounts.map((account) => (
+              <div className="settings-account" key={account.id}>
+                <span className="side-account-dot" style={{ background: account.color }} />
+                <div className="settings-account-text">
+                  <div className="settings-account-name">{account.name}</div>
+                  <div className="settings-account-email">{account.email}</div>
+                </div>
+                <span className="settings-account-provider">{account.provider}</span>
+                <button
+                  className="icon-btn"
+                  title="Удалить аккаунт"
+                  onClick={() => {
+                    if (confirming === account.id) {
+                      void removeAccount(account.id);
+                      setConfirming(null);
+                    } else {
+                      setConfirming(account.id);
+                    }
+                  }}
+                >
+                  <Icon name={confirming === account.id ? "check" : "trash"} size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="settings-section">
+            <div className="settings-label">Горячие клавиши</div>
+            <div className="shortcuts">
+              {SHORTCUTS.map(([keys, label]) => (
+                <div className="shortcut" key={keys}>
+                  <kbd>{keys}</kbd>
+                  <span>{label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="settings-section">
+            <div className="settings-label">О сборке</div>
+            <div className="settings-about">
+              noctpost 0.1.0 · Tauri 2 · Rust · React
+              <br />
+              Секреты: dev — локальный vault, release — системный Keychain.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

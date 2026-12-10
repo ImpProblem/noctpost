@@ -45,16 +45,61 @@ fn dev_secrets() -> std::collections::HashMap<String, String> {
         .unwrap_or_default()
 }
 
+/// All passwords live in one keychain item, so macOS asks once instead of
+/// once per account. Legacy per-account items are migrated on first read.
+const KEYCHAIN_VAULT: &str = "__noctpost_accounts__";
+
+fn read_keychain_vault() -> std::collections::HashMap<String, String> {
+    secret_entry(KEYCHAIN_VAULT)
+        .and_then(|entry| entry.get_password().map_err(err))
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn write_keychain_vault(map: &std::collections::HashMap<String, String>) {
+    if let Ok(raw) = serde_json::to_string(map) {
+        if let Ok(entry) = secret_entry(KEYCHAIN_VAULT) {
+            let _ = entry.set_password(&raw);
+        }
+    }
+}
+
 fn password_for(email: &str) -> Result<String, String> {
     if let Some(password) = dev_secrets().get(email) {
         return Ok(password.clone());
     }
-    secret_entry(email)?.get_password().map_err(err)
+
+    let mut vault = read_keychain_vault();
+    if let Some(password) = vault.get(email) {
+        return Ok(password.clone());
+    }
+
+    let legacy = secret_entry(email)?.get_password().map_err(err)?;
+    vault.insert(email.to_string(), legacy.clone());
+    write_keychain_vault(&vault);
+    if let Ok(entry) = secret_entry(email) {
+        let _ = entry.delete_credential();
+    }
+    Ok(legacy)
+}
+
+fn forget_password(email: &str) {
+    let mut vault = read_keychain_vault();
+    if vault.remove(email).is_some() {
+        write_keychain_vault(&vault);
+    }
+    if let Ok(entry) = secret_entry(email) {
+        let _ = entry.delete_credential();
+    }
 }
 
 fn remember_password(email: &str, password: &str) -> Result<(), String> {
+    let mut vault = read_keychain_vault();
+    vault.insert(email.to_string(), password.to_string());
+    write_keychain_vault(&vault);
     if let Ok(entry) = secret_entry(email) {
-        let _ = entry.set_password(password);
+        let _ = entry.delete_credential();
     }
     if let Some(path) = dev_secrets_path() {
         let mut map = dev_secrets();
@@ -396,6 +441,19 @@ async fn delete_rule(state: State<'_, AppState>, rule_id: String) -> Result<(), 
     state.store.delete_rule(&rule_id).map_err(err)
 }
 
+
+#[tauri::command]
+async fn remove_account(state: State<'_, AppState>, account_id: String) -> Result<(), String> {
+    let account = state
+        .store
+        .get_account(&account_id)
+        .map_err(err)?
+        .ok_or_else(|| "аккаунт не найден".to_string())?;
+    state.store.remove_account(&account_id).map_err(err)?;
+    forget_password(&account.email);
+    Ok(())
+}
+
 /// Kept for the composer milestone: this is where a real SMTP submission will
 /// live. For now it only validates and echoes the draft back.
 #[tauri::command]
@@ -488,6 +546,7 @@ pub fn run() {
             move_thread,
             unread_total,
             add_account,
+            remove_account,
             sync_all,
             sync_account,
             send_message,
