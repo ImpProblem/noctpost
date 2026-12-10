@@ -27,6 +27,7 @@ export function CommandPalette() {
   const setFilters = useMail((s) => s.setFilters);
   const reload = useMail((s) => s.reload);
   const setAddOpen = useMail((s) => s.setAddOpen);
+  const openComposer = useMail((s) => s.openComposer);
   const openThread = useMail((s) => s.openThread);
   const pushToast = useMail((s) => s.pushToast);
 
@@ -44,7 +45,7 @@ export function CommandPalette() {
         label: "Написать письмо",
         hint: "C",
         icon: "send",
-        run: () => pushToast("Композер появится в следующей сборке"),
+        run: () => openComposer("new"),
       },
       {
         kind: "action",
@@ -98,7 +99,7 @@ export function CommandPalette() {
         run: () => pushToast("Настройки — в следующей сборке"),
       },
     ],
-    [pushToast, reload, setAddOpen, setFilters, setView],
+    [openComposer, pushToast, reload, setAddOpen, setFilters, setView],
   );
 
   const filteredActions = useMemo(() => {

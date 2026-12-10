@@ -667,6 +667,117 @@ impl Store {
         Ok(thread_id)
     }
 
+    /// Stores a sent copy locally. Replies join their thread; new messages
+    /// either join a thread with the same subject or create one in the local
+    /// Sent folder (servers often do not expose one over IMAP).
+    pub fn record_outgoing(
+        &self,
+        account: &Account,
+        input: &OutgoingMessage,
+        now_ms: i64,
+    ) -> Result<String> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+
+        let folder_id: String = match tx
+            .query_row(
+                "SELECT id FROM folders WHERE account_id = ?1 AND kind = 'sent' LIMIT 1",
+                params![account.id],
+                |r| r.get(0),
+            )
+            .optional()?
+        {
+            Some(id) => id,
+            None => {
+                let id = format!("{}:__sent", account.id);
+                tx.execute(
+                    "INSERT OR IGNORE INTO folders(id, account_id, name, kind, position) \
+                     VALUES (?1, ?2, 'Отправленные', 'sent', 500)",
+                    params![id, account.id],
+                )?;
+                id
+            }
+        };
+
+        let key = crate::mail::thread_key(&input.subject, None);
+        let by_id: Option<String> = match input.thread_id.as_ref() {
+            Some(thread_id) => tx
+                .query_row(
+                    "SELECT id FROM threads WHERE id = ?1",
+                    params![thread_id],
+                    |r| r.get(0),
+                )
+                .optional()?,
+            None => None,
+        };
+        let existing = match by_id {
+            Some(id) => Some(id),
+            None => tx
+                .query_row(
+                    "SELECT id FROM threads WHERE account_id = ?1 AND thread_key = ?2",
+                    params![account.id, key],
+                    |r| r.get(0),
+                )
+                .optional()?,
+        };
+
+        let thread_id = match existing {
+            Some(id) => id,
+            None => {
+                let id = format!("th-{}", uuid::Uuid::new_v4());
+                tx.execute(
+                    "INSERT INTO threads(id, account_id, folder_id, thread_key, subject, snippet, \
+                     participants, labels, last_message_at, unread, starred, has_attachments, message_count) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, '[]', ?7, 0, 0, 0, 1)",
+                    params![
+                        id,
+                        account.id,
+                        folder_id,
+                        key,
+                        input.subject,
+                        serde_json::to_string(&vec![Person::new(&account.name, &account.email)])?,
+                        now_ms
+                    ],
+                )?;
+                id
+            }
+        };
+
+        tx.execute(
+            "INSERT INTO messages(id, thread_id, account_id, mailbox, uid, message_id_header, \
+             from_name, from_email, to_addr, cc_addr, subject, body_text, body_html, date, unread, has_attachments) \
+             VALUES (?1, ?2, ?3, '__sent', 0, NULL, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, 0, 0)",
+            params![
+                format!("sent-{}", uuid::Uuid::new_v4()),
+                thread_id,
+                account.id,
+                account.name,
+                account.email,
+                serde_json::to_string(
+                    &input
+                        .to
+                        .iter()
+                        .map(|email| Person::new("", email))
+                        .collect::<Vec<_>>(),
+                )?,
+                serde_json::to_string(
+                    &input
+                        .cc
+                        .iter()
+                        .map(|email| Person::new("", email))
+                        .collect::<Vec<_>>(),
+                )?,
+                input.subject,
+                input.body,
+                now_ms
+            ],
+        )?;
+
+        refresh_thread(&tx, &thread_id)?;
+        tx.commit()?;
+        Ok(thread_id)
+    }
+
     pub fn set_last_sync(&self, account_id: &str, at_ms: i64) -> Result<()> {
         let conn = self.lock();
         conn.execute(
@@ -1097,6 +1208,37 @@ mod tests {
         assert_eq!(threads.len(), 1);
         assert_eq!(threads[0].message_count, 2);
         assert_eq!(threads[0].snippet, "Письмо 2");
+    }
+
+    #[test]
+    fn outgoing_is_recorded_in_sent() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let input = OutgoingMessage {
+            account_id: account.id.clone(),
+            to: vec!["anna@example.com".to_string()],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Привет".to_string(),
+            body: "Текст письма".to_string(),
+            thread_id: None,
+        };
+        let thread_id = store
+            .record_outgoing(&account, &input, 1_700_000_000_000)
+            .unwrap();
+
+        let sent_view = ThreadFilter {
+            view: "sent".to_string(),
+            ..ThreadFilter::inbox()
+        };
+        let threads = store.list_threads(&sent_view).unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].id, thread_id);
+        assert_eq!(threads[0].snippet, "Текст письма");
+
+        let detail = store.get_thread(&thread_id).unwrap().unwrap();
+        assert_eq!(detail.messages.len(), 1);
+        assert_eq!(detail.messages[0].to[0].email, "anna@example.com");
     }
 
     #[test]

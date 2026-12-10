@@ -3,7 +3,6 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
 import type { ThreadSummary } from "../types";
-import { DoneToggle } from "./DoneToggle";
 import { EmptyArt } from "./EmptyArt";
 import { Icon, StarIcon } from "./Icon";
 
@@ -191,7 +190,6 @@ export function ThreadList() {
         <span className="list-title">{title}</span>
         <span className="list-count">{threads.length}</span>
         <div className="list-actions">
-          {view === "unified" && <DoneToggle />}
           <button
             className="icon-btn"
             title="Синхронизировать (⌘R)"

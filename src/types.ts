@@ -102,6 +102,16 @@ export interface ThreadDetail {
   messages: Message[];
 }
 
+export interface OutgoingMessage {
+  accountId: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  body: string;
+  threadId?: string;
+}
+
 export interface SearchHit {
   threadId: string;
   messageId: string;

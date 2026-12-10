@@ -7,6 +7,7 @@ import type {
   FolderKind,
   Message,
   NewAccountInput,
+  OutgoingMessage,
   Person,
   SearchHit,
   ThreadDetail,
@@ -310,6 +311,43 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       for (const id of a.threadIds as string[]) snoozeMap.delete(id);
       result = null;
       break;
+    case "send_message": {
+      const input = a.input as OutgoingMessage;
+      const account = accounts.find((acc) => acc.id === input.accountId) ?? accounts[0];
+      const sentFolder =
+        folders.find((f) => f.accountId === account.id && f.kind === "sent")?.id ??
+        folders.find((f) => f.kind === "sent")?.id ??
+        folders[0]?.id;
+      const threadId = input.threadId ?? `th-sent-${Date.now()}`;
+
+      if (!input.threadId) {
+        threads.push({
+          id: threadId,
+          accountId: account.id,
+          folderId: sentFolder,
+          subject: input.subject,
+          snippet: input.body.slice(0, 120),
+          participants: [{ name: account.name, email: account.email }],
+          labels: [],
+        });
+      }
+
+      messages.push({
+        id: `sent-${Date.now()}`,
+        threadId,
+        accountId: account.id,
+        from: { name: account.name, email: account.email },
+        to: input.to.map((email) => ({ name: "", email })),
+        cc: (input.cc ?? []).map((email) => ({ name: "", email })),
+        subject: input.subject,
+        bodyText: input.body,
+        date: new Date().toISOString(),
+        unread: false,
+        hasAttachments: false,
+      });
+      result = threadId;
+      break;
+    }
     case "toggle_star": {
       const id = a.threadId as string;
       const thread = threads.find((t) => t.id === id);

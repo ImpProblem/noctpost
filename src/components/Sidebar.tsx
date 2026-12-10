@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMail } from "../state/store";
+import { DoneToggle } from "./DoneToggle";
 import { Icon, type IconName } from "./Icon";
 
 const GLOBAL_VIEWS: Array<{ view: string; label: string; icon: IconName }> = [
@@ -33,6 +34,8 @@ export function Sidebar() {
   const setView = useMail((s) => s.setView);
   const setAddOpen = useMail((s) => s.setAddOpen);
   const setPaletteOpen = useMail((s) => s.setPaletteOpen);
+  const collapsed = useMail((s) => s.sidebarCollapsed);
+  const toggleSidebar = useMail((s) => s.toggleSidebar);
 
   /** Accounts start collapsed; the chevron reveals their folders. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -66,16 +69,77 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="sidebar">
-      <div className="side-search-row">
-        <button className="side-search" onClick={() => setPaletteOpen(true)} title="Поиск и команды (⌘K)">
-          <Icon name="search" size={14} />
-          <span>Поиск</span>
-          <kbd>⌘K</kbd>
-        </button>
-      </div>
+    <aside className={`sidebar${collapsed ? " collapsed" : ""}`}>
+      {collapsed ? (
+        <>
+          <div className="collapsed-top">
+            <button className="icon-btn" title="Развернуть сайдбар" onClick={toggleSidebar}>
+              <Icon name="panel" size={16} />
+            </button>
+          </div>
+          <div className="collapsed-nav">
+            {GLOBAL_VIEWS.map((item) => {
+              const badge = globalBadge(item.view);
+              const active = view === item.view && !accountId;
+              return (
+                <button
+                  key={item.view}
+                  className={`collapsed-item${active ? " active" : ""}`}
+                  title={item.label}
+                  onClick={() => void setView(item.view)}
+                >
+                  <Icon name={item.icon} size={16} />
+                  {badge > 0 && <span className="collapsed-dot" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="collapsed-sep" />
+          <div className="collapsed-accounts">
+            {accounts.map((account) => (
+              <button
+                key={account.id}
+                className="collapsed-account"
+                style={{ background: account.color }}
+                title={`${account.name} · ${account.email}`}
+                onClick={() => void setView("unified", account.id)}
+              >
+                {account.name.slice(0, 1).toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <div className="rail-spacer" />
+          <button
+            className="collapsed-item"
+            title="Добавить аккаунт"
+            onClick={() => setAddOpen(true)}
+          >
+            <Icon name="plus" size={16} />
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="side-search-row">
+            <div className="side-search-line">
+              <button
+                className="side-search"
+                onClick={() => setPaletteOpen(true)}
+                title="Поиск и команды (⌘K)"
+              >
+                <Icon name="search" size={14} />
+                <span>Поиск</span>
+                <kbd>⌘K</kbd>
+              </button>
+              <button className="icon-btn side-collapse" title="Свернуть сайдбар" onClick={toggleSidebar}>
+                <Icon name="panel" size={15} />
+              </button>
+            </div>
+            <div className="side-toggle-row">
+              <DoneToggle />
+            </div>
+          </div>
 
-      <div className="side-scroll">
+          <div className="side-scroll">
         <div className="side-section">
           <div className="side-label">
             <span>Почта</span>
@@ -187,6 +251,8 @@ export function Sidebar() {
           Добавить аккаунт
         </button>
       </div>
+        </>
+      )}
     </aside>
   );
 }

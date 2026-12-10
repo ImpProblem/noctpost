@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AddAccountDialog } from "./components/AddAccountDialog";
 import { CommandPalette } from "./components/CommandPalette";
+import { Composer } from "./components/Composer";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { LogoMark } from "./components/Icon";
 import { Rail } from "./components/Rail";
@@ -16,6 +17,7 @@ import { useMail } from "./state/store";
 export default function App() {
   const ready = useMail((s) => s.ready);
   const init = useMail((s) => s.init);
+  const collapsed = useMail((s) => s.sidebarCollapsed);
   const view = useMail((s) => s.view);
   const folders = useMail((s) => s.folders);
   const threads = useMail((s) => s.threads);
@@ -47,7 +49,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
       <div className="window-drag" aria-hidden="true" />
       <div className="workspace">
         <Rail />
@@ -65,6 +67,7 @@ export default function App() {
       <CommandPalette />
       <AddAccountDialog />
       <SnoozeDialog />
+      <Composer />
       <Toasts />
     </div>
   );

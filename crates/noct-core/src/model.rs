@@ -260,10 +260,26 @@ impl ThreadFilter {
     }
 }
 
+/// A message the user is sending through SMTP.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutgoingMessage {
+    pub account_id: String,
+    pub to: Vec<String>,
+    #[serde(default)]
+    pub cc: Vec<String>,
+    #[serde(default)]
+    pub bcc: Vec<String>,
+    pub subject: String,
+    pub body: String,
+    /// Set when replying, so the sent copy joins the existing thread.
+    #[serde(default)]
+    pub thread_id: Option<String>,
+}
+
 /// One parsed server message on its way into the local store.
 #[derive(Debug, Clone)]
-pub struct IncomingMessage {
-    pub id: String,
+pub struct IncomingMessage {    pub id: String,
     pub account_id: String,
     pub folder_id: String,
     pub mailbox: String,

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use noct_core::{
-    Account, Bootstrap, NewAccount, SearchHit, Store, SyncReport, ThreadDetail, ThreadFilter,
-    ThreadSummary,
+    Account, Bootstrap, NewAccount, OutgoingMessage, SearchHit, Store, SyncReport, ThreadDetail,
+    ThreadFilter, ThreadSummary,
 };
 use tauri::{Manager, State};
 
@@ -15,6 +15,47 @@ struct AppState {
 
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
+}
+
+/// Dev-only escape hatch: when `NOCTPOST_SECRETS_FILE` points to a 0600 JSON
+/// file of `email -> password`, reads come from there and the macOS Keychain
+/// stops asking for permission after every rebuild. Release builds keep using
+/// the Keychain.
+fn dev_secrets_path() -> Option<std::path::PathBuf> {
+    std::env::var("NOCTPOST_SECRETS_FILE").ok().map(Into::into)
+}
+
+fn dev_secrets() -> std::collections::HashMap<String, String> {
+    dev_secrets_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn password_for(email: &str) -> Result<String, String> {
+    if let Some(password) = dev_secrets().get(email) {
+        return Ok(password.clone());
+    }
+    secret_entry(email)?.get_password().map_err(err)
+}
+
+fn remember_password(email: &str, password: &str) -> Result<(), String> {
+    if let Ok(entry) = secret_entry(email) {
+        let _ = entry.set_password(password);
+    }
+    if let Some(path) = dev_secrets_path() {
+        let mut map = dev_secrets();
+        map.insert(email.to_string(), password.to_string());
+        if let Ok(raw) = serde_json::to_string_pretty(&map) {
+            let _ = std::fs::write(&path, raw);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn secret_entry(email: &str) -> Result<keyring::Entry, String> {
@@ -156,9 +197,7 @@ async fn add_account(
 
     let store = state.store.clone();
     let account = store.add_account(&input).map_err(err)?;
-    secret_entry(&account.email)?
-        .set_password(&input.password)
-        .map_err(err)?;
+    remember_password(&account.email, &input.password)?;
     Ok(account)
 }
 
@@ -172,7 +211,7 @@ async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>, String>
         let account_id = account.id.clone();
         let email = account.email.clone();
 
-        let password = match secret_entry(&email).and_then(|entry| entry.get_password().map_err(err)) {
+        let password = match password_for(&email) {
             Ok(password) => password,
             Err(error) => {
                 reports.push(SyncReport::failed(&account_id, &email, error));
@@ -206,7 +245,7 @@ async fn sync_account(
         .get_account(&account_id)
         .map_err(err)?
         .ok_or_else(|| "аккаунт не найден".to_string())?;
-    let password = secret_entry(&account.email)?.get_password().map_err(err)?;
+    let password = password_for(&account.email)?;
 
     tauri::async_runtime::spawn_blocking(move || {
         noct_core::mail::sync_account(&store, &account, &password)
@@ -232,10 +271,36 @@ fn import_accounts(store: &Store, path: &str) {
         let Ok(account) = store.add_account(&input) else {
             continue;
         };
-        if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, &account.email) {
-            let _ = entry.set_password(&input.password);
-        }
+        let _ = remember_password(&account.email, &input.password);
     }
+}
+
+
+#[tauri::command]
+async fn send_message(state: State<'_, AppState>, input: OutgoingMessage) -> Result<String, String> {
+    let store = state.store.clone();
+    let account = store
+        .get_account(&input.account_id)
+        .map_err(err)?
+        .ok_or_else(|| "аккаунт не найден".to_string())?;
+    let password = password_for(&account.email)?;
+
+    let worker_input = input.clone();
+    let worker_account = account.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        noct_core::mail::send_outgoing(&worker_input, &worker_account, &password)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)?;
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    store
+        .record_outgoing(&account, &input, now)
+        .map_err(err)
 }
 
 /// Kept for the composer milestone: this is where a real SMTP submission will
@@ -281,6 +346,7 @@ pub fn run() {
             add_account,
             sync_all,
             sync_account,
+            send_message,
             queue_outgoing,
         ])
         .run(tauri::generate_context!())

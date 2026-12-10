@@ -28,7 +28,7 @@ export function useHotkeys() {
         void state.sync();
         return;
       }
-      if (typing || state.paletteOpen || state.snoozeOpen) return;
+      if (typing || state.paletteOpen || state.snoozeOpen || state.composer) return;
       if (meta && code === "KeyA") {
         event.preventDefault();
         state.selectAll();
@@ -37,6 +37,28 @@ export function useHotkeys() {
       if (meta || event.altKey) return;
 
       switch (code) {
+        case "KeyC":
+          event.preventDefault();
+          state.openComposer("new");
+          break;
+        case "KeyR":
+          if (state.selectedId) {
+            event.preventDefault();
+            state.openComposer("reply", state.selectedId);
+          }
+          break;
+        case "KeyA":
+          if (state.selectedId) {
+            event.preventDefault();
+            state.openComposer("replyAll", state.selectedId);
+          }
+          break;
+        case "KeyF":
+          if (state.selectedId) {
+            event.preventDefault();
+            state.openComposer("forward", state.selectedId);
+          }
+          break;
         case "KeyJ":
           event.preventDefault();
           if (event.shiftKey) void state.extendSelection(1);

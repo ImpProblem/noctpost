@@ -17,6 +17,7 @@ export function Reader() {
   const toggleStar = useMail((s) => s.toggleStar);
   const step = useMail((s) => s.step);
   const openSnooze = useMail((s) => s.openSnooze);
+  const openComposer = useMail((s) => s.openComposer);
 
   if (!detail) {
     return (
@@ -55,8 +56,8 @@ export function Reader() {
       <div className="reader-toolbar">
         <button
           className="action primary"
-          title="Ответить"
-          onClick={() => pushToast("Композер появится в следующей сборке")}
+          title="Ответить (R)"
+          onClick={() => openComposer("reply", thread.id)}
         >
           <Icon name="reply" size={15} />
           Ответить
@@ -64,16 +65,16 @@ export function Reader() {
         </button>
         <button
           className="action"
-          title="Ответить всем"
-          onClick={() => pushToast("Композер появится в следующей сборке")}
+          title="Ответить всем (A)"
+          onClick={() => openComposer("replyAll", thread.id)}
         >
           <Icon name="reply-all" size={15} />
           <kbd>A</kbd>
         </button>
         <button
           className="action"
-          title="Переслать"
-          onClick={() => pushToast("Композер появится в следующей сборке")}
+          title="Переслать (F)"
+          onClick={() => openComposer("forward", thread.id)}
         >
           <Icon name="forward" size={15} />
         </button>
@@ -175,7 +176,7 @@ export function Reader() {
                 <div style={{ marginTop: 16 }}>
                   <button
                     className="action"
-                    onClick={() => pushToast("Композер появится в следующей сборке")}
+                    onClick={() => openComposer("reply", thread.id)}
                   >
                     <Icon name="reply" size={14} />
                     Ответить

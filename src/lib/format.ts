@@ -1,3 +1,5 @@
+import type { Message } from "../types";
+
 const MONTHS = [
   "янв",
   "фев",
@@ -95,4 +97,30 @@ export function participantLine(
   const names = Array.from(new Set(people.map((p) => displayName(p))));
   if (names.length <= max) return names.join(", ");
   return `${names.slice(0, max - 1).join(", ")} +${names.length - max + 1}`;
+}
+
+/** "Re: X" only when the subject is not already a reply. */
+export function withPrefix(subject: string, prefix: string): string {
+  return /^(re|fwd?|aw|sv)\s*:/i.test(subject.trim()) ? subject : `${prefix}${subject}`;
+}
+
+export function splitAddresses(raw: string): string[] {
+  return raw
+    .split(/[;,\s]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.includes("@"));
+}
+
+export function quoteBody(message: Message): string {
+  const header = `${displayName(message.from)} <${message.from.email}> писал(а):`;
+  const quoted = message.bodyText
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n");
+  return `\n\n${header}\n${quoted}`;
+}
+
+export function forwardBlock(message: Message): string {
+  const recipients = message.to.map((person) => person.email).join(", ");
+  return `\n\n---------- Пересланное письмо ----------\nОт: ${displayName(message.from)} <${message.from.email}>\nДата: ${formatFullDate(message.date)}\nКому: ${recipients}\nТема: ${message.subject}\n\n${message.bodyText}`;
 }

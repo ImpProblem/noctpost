@@ -1,0 +1,134 @@
+import { useEffect, useRef } from "react";
+import { useMail } from "../state/store";
+import { Icon } from "./Icon";
+
+const TITLES = {
+  new: "Новое письмо",
+  reply: "Ответ",
+  replyAll: "Ответ всем",
+  forward: "Переслать",
+};
+
+export function Composer() {
+  const draft = useMail((s) => s.composer);
+  const accounts = useMail((s) => s.accounts);
+  const update = useMail((s) => s.updateComposer);
+  const close = useMail((s) => s.closeComposer);
+  const send = useMail((s) => s.sendComposer);
+
+  const toRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const open = draft !== null;
+
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setTimeout(() => {
+      if (toRef.current && !toRef.current.value) toRef.current.focus();
+      else bodyRef.current?.focus();
+    }, 30);
+
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        void send();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, close, send]);
+
+  if (!draft) return null;
+
+  return (
+    <div className="dialog-overlay composer-overlay" onMouseDown={close}>
+      <div className="composer" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="composer-head">
+          <div className="dialog-icon">
+            <Icon name="send" size={16} />
+          </div>
+          <div className="composer-title">{TITLES[draft.mode]}</div>
+          <button className="icon-btn" title="Закрыть (Esc)" onClick={close}>
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+
+        <div className="composer-form">
+          <label className="composer-line">
+            <span>От</span>
+            <select
+              value={draft.accountId}
+              onChange={(e) => update({ accountId: e.target.value })}
+            >
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name} · {account.email}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="composer-line">
+            <span>Кому</span>
+            <input
+              ref={toRef}
+              value={draft.to}
+              onChange={(e) => update({ to: e.target.value })}
+              placeholder="name@example.com, second@example.com"
+              spellCheck={false}
+            />
+          </label>
+
+          <label className="composer-line">
+            <span>Копия</span>
+            <input
+              value={draft.cc}
+              onChange={(e) => update({ cc: e.target.value })}
+              placeholder="необязательно"
+              spellCheck={false}
+            />
+          </label>
+
+          <label className="composer-line">
+            <span>Тема</span>
+            <input
+              value={draft.subject}
+              onChange={(e) => update({ subject: e.target.value })}
+              placeholder="О чём письмо"
+            />
+          </label>
+
+          <textarea
+            ref={bodyRef}
+            className="composer-body"
+            value={draft.body}
+            onChange={(e) => update({ body: e.target.value })}
+            placeholder="Текст письма…"
+            spellCheck
+          />
+        </div>
+
+        {draft.error && <div className="dialog-error composer-error">{draft.error}</div>}
+
+        <div className="composer-actions">
+          <span className="composer-hint">
+            <kbd>⌘⏎</kbd> отправить
+          </span>
+          <button className="btn" onClick={close} disabled={draft.sending}>
+            Отмена
+          </button>
+          <button className="btn primary" onClick={() => void send()} disabled={draft.sending}>
+            <Icon name="send" size={13} />
+            {draft.sending ? "Отправляем…" : "Отправить"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

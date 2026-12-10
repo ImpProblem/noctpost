@@ -6,6 +6,11 @@
 
 use anyhow::{anyhow, Context, Result};
 use imap::types::Flag;
+use lettre::message::header::ContentType;
+use lettre::message::Mailbox;
+use lettre::transport::smtp::authentication::Credentials;
+use lettre::transport::smtp::client::{Tls, TlsParameters};
+use lettre::{Message as Email, SmtpTransport, Transport};
 use mail_parser::MessageParser;
 
 use crate::model::*;
@@ -229,7 +234,7 @@ fn people(address: Option<mail_parser::AddressList<'_>>) -> Vec<Person> {
 
 /// Threading without a real References graph: replies share the normalized
 /// subject, which is how most clients group them anyway.
-fn thread_key(subject: &str, message_id: Option<&str>) -> String {
+pub(crate) fn thread_key(subject: &str, message_id: Option<&str>) -> String {
     let mut normalized = subject.trim().to_lowercase();
     loop {
         let trimmed = normalized.trim_start();
@@ -277,4 +282,84 @@ fn strip_tags(html: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'");
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Sends a message over SMTP (implicit TLS) and returns nothing on success.
+pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str) -> Result<()> {
+    let recipients = input
+        .to
+        .iter()
+        .chain(input.cc.iter())
+        .chain(input.bcc.iter())
+        .filter(|address| !address.trim().is_empty())
+        .count();
+    if recipients == 0 {
+        return Err(anyhow!("не указан получатель"));
+    }
+    if account.smtp_security != "tls" {
+        return Err(anyhow!(
+            "пока поддерживается только SSL/TLS SMTP (smtp_security = {})",
+            account.smtp_security
+        ));
+    }
+
+    let from = Mailbox::new(
+        if account.name.trim().is_empty() {
+            None
+        } else {
+            Some(account.name.clone())
+        },
+        account
+            .email
+            .parse()
+            .map_err(|e| anyhow!("адрес отправителя: {e}"))?,
+    );
+
+    let mut builder = Email::builder().from(from).subject(input.subject.clone());
+
+    for address in &input.to {
+        if address.trim().is_empty() {
+            continue;
+        }
+        builder = builder.to(address
+            .parse()
+            .map_err(|e| anyhow!("получатель {address}: {e}"))?);
+    }
+    for address in &input.cc {
+        if address.trim().is_empty() {
+            continue;
+        }
+        builder = builder.cc(address
+            .parse()
+            .map_err(|e| anyhow!("копия {address}: {e}"))?);
+    }
+    for address in &input.bcc {
+        if address.trim().is_empty() {
+            continue;
+        }
+        builder = builder.bcc(address
+            .parse()
+            .map_err(|e| anyhow!("скрытая копия {address}: {e}"))?);
+    }
+
+    let email = builder
+        .header(ContentType::TEXT_PLAIN)
+        .body(input.body.clone())
+        .map_err(|e| anyhow!("сборка письма: {e}"))?;
+
+    let tls = TlsParameters::new(account.smtp_host.clone())
+        .map_err(|e| anyhow!("TLS: {e}"))?;
+    let mailer = SmtpTransport::builder_dangerous(account.smtp_host.as_str())
+        .port(account.smtp_port as u16)
+        .tls(Tls::Wrapper(tls))
+        .credentials(Credentials::new(
+            account.username.clone(),
+            password.to_string(),
+        ))
+        .build();
+
+    mailer
+        .send(&email)
+        .map_err(|e| anyhow!("SMTP: {e}"))?;
+    Ok(())
 }

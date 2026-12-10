@@ -1,7 +1,27 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
-import { formatSnooze } from "../lib/format";
+import {
+  formatSnooze,
+  forwardBlock,
+  quoteBody,
+  splitAddresses,
+  withPrefix,
+} from "../lib/format";
 import type { Account, AccountViewCount, Folder, ThreadDetail, ThreadSummary } from "../types";
+
+export type ComposeMode = "new" | "reply" | "replyAll" | "forward";
+
+export interface ComposerDraft {
+  mode: ComposeMode;
+  accountId: string;
+  threadId?: string;
+  to: string;
+  cc: string;
+  subject: string;
+  body: string;
+  sending: boolean;
+  error?: string;
+}
 
 export interface Toast {
   id: number;
@@ -34,6 +54,13 @@ interface MailState {
   accountViews: AccountViewCount[];
   snoozeOpen: boolean;
   snoozeTargets: string[];
+  composer: ComposerDraft | null;
+  openComposer: (mode: ComposeMode, threadId?: string) => void;
+  updateComposer: (patch: Partial<ComposerDraft>) => void;
+  closeComposer: () => void;
+  sendComposer: () => Promise<void>;
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
   openSnooze: (ids?: string[]) => void;
   closeSnooze: () => void;
   applySnooze: (until: number) => Promise<void>;
@@ -128,6 +155,8 @@ export const useMail = create<MailState>((set, get) => {
     accountViews: [],
     snoozeOpen: false,
     snoozeTargets: [],
+    composer: null,
+    sidebarCollapsed: false,
     toasts: [],
 
     init: async () => {
@@ -139,7 +168,16 @@ export const useMail = create<MailState>((set, get) => {
         accountViews: boot.accountViews,
       });
       const threads = await loadThreads();
-      set({ ready: true });
+      set({
+        ready: true,
+        sidebarCollapsed: (() => {
+          try {
+            return localStorage.getItem("noct.sidebar") === "collapsed";
+          } catch {
+            return false;
+          }
+        })(),
+      });
       if (threads[0]) await selectSingle(threads[0].id);
       if (boot.accounts.some((a) => a.imapHost && a.lastSyncAt === 0)) void get().sync();
     },
@@ -176,6 +214,118 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     setAddOpen: (open) => set({ addOpen: open }),
+
+    toggleSidebar: () => {
+      const next = !get().sidebarCollapsed;
+      set({ sidebarCollapsed: next });
+      try {
+        localStorage.setItem("noct.sidebar", next ? "collapsed" : "open");
+      } catch {
+        // private mode, ignore
+      }
+    },
+
+    openComposer: (mode, threadId) => {
+      const state = get();
+      const thread = threadId
+        ? state.threads.find((t) => t.id === threadId)
+        : undefined;
+      const detail =
+        state.detail && state.detail.thread.id === threadId ? state.detail : null;
+      const accountId = thread?.accountId ?? state.accounts[0]?.id;
+      if (!accountId) {
+        state.pushToast("Сначала добавьте аккаунт");
+        return;
+      }
+      const account = state.accounts.find((a) => a.id === accountId);
+      if (!account) return;
+
+      const last = detail?.messages[detail.messages.length - 1];
+      const own = new Set(state.accounts.map((a) => a.email.toLowerCase()));
+      const draft: ComposerDraft = {
+        mode,
+        accountId,
+        to: "",
+        cc: "",
+        subject: "",
+        body: "",
+        sending: false,
+      };
+
+      if (mode !== "new" && thread && last) {
+        draft.threadId = thread.id;
+        draft.subject = withPrefix(
+          thread.subject,
+          mode === "forward" ? "Fwd: " : "Re: ",
+        );
+        draft.body =
+          mode === "forward"
+            ? forwardBlock(last)
+            : quoteBody(last);
+
+        if (mode === "reply" || mode === "replyAll") {
+          draft.to = last.from.email;
+        }
+        if (mode === "replyAll") {
+          const copies = [...last.to, ...last.cc]
+            .map((person) => person.email)
+            .filter(
+              (mail) =>
+                !own.has(mail.toLowerCase()) &&
+                mail.toLowerCase() !== last.from.email.toLowerCase(),
+            );
+          draft.cc = Array.from(new Set(copies)).join(", ");
+        }
+      }
+
+      set({ composer: draft });
+    },
+
+    updateComposer: (patch) =>
+      set((state) => ({
+        composer: state.composer ? { ...state.composer, ...patch } : state.composer,
+      })),
+
+    closeComposer: () => {
+      if (get().composer?.sending) return;
+      set({ composer: null });
+    },
+
+    sendComposer: async () => {
+      const draft = get().composer;
+      if (!draft || draft.sending) return;
+
+      const to = splitAddresses(draft.to);
+      if (to.length === 0) {
+        set({ composer: { ...draft, error: "Укажите получателя" } });
+        return;
+      }
+
+      set({ composer: { ...draft, sending: true, error: undefined } });
+      try {
+        const threadId = await api.sendMessage({
+          accountId: draft.accountId,
+          to,
+          cc: splitAddresses(draft.cc),
+          bcc: [],
+          subject: draft.subject,
+          body: draft.body,
+          threadId: draft.threadId,
+        });
+        set({ composer: null });
+        await get().reload();
+        if (threadId) await get().select(threadId);
+        get().pushToast("Письмо отправлено");
+      } catch (error) {
+        set({
+          composer: {
+            ...draft,
+            sending: false,
+            error: String(error),
+          },
+        });
+      }
+    },
 
     openSnooze: (ids) => {
       const state = get();

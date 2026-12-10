@@ -4,6 +4,7 @@ import type {
   Account,
   Bootstrap,
   NewAccountInput,
+  OutgoingMessage,
   SearchHit,
   SyncReport,
   ThreadDetail,
@@ -39,6 +40,7 @@ export const api = {
   snoozeThreads: (threadIds: string[], until: number) =>
     call<null>("snooze_threads", { threadIds, until }),
   unsnoozeThreads: (threadIds: string[]) => call<null>("unsnooze_threads", { threadIds }),
+  sendMessage: (input: OutgoingMessage) => call<string>("send_message", { input }),
   unreadTotal: () => call<number>("unread_total"),
   addAccount: (input: NewAccountInput) => call<Account>("add_account", { input }),
   syncAll: () => call<SyncReport[]>("sync_all"),

@@ -25,6 +25,9 @@ export function StatusBar() {
           <kbd>⌘A</kbd> всё
         </span>
         <span>
+          <kbd>C</kbd> написать
+        </span>
+        <span>
           <kbd>E</kbd> архив
         </span>
         <span>
