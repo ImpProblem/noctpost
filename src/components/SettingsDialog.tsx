@@ -23,6 +23,8 @@ export function SettingsDialog() {
   const accounts = useMail((s) => s.accounts);
   const removeAccount = useMail((s) => s.removeAccount);
   const sync = useMail((s) => s.sync);
+  const notificationsEnabled = useMail((s) => s.notificationsEnabled);
+  const setNotifications = useMail((s) => s.setNotifications);
 
   const [confirming, setConfirming] = useState<string | null>(null);
 
@@ -82,6 +84,27 @@ export function SettingsDialog() {
                 </button>
               </div>
             ))}
+          </div>
+
+          <div className="settings-section">
+            <div className="settings-label">Уведомления</div>
+            <div className="settings-account">
+              <div className="settings-account-text">
+                <div className="settings-account-name">Новые письма</div>
+                <div className="settings-account-email">
+                  Системное уведомление, когда окно не в фокусе
+                </div>
+              </div>
+              <button
+                className={`toggle${notificationsEnabled ? " on" : ""}`}
+                title={notificationsEnabled ? "Выключить уведомления" : "Включить уведомления"}
+                onClick={() => setNotifications(!notificationsEnabled)}
+              >
+                <span className="toggle-track">
+                  <span className="toggle-knob" />
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="settings-section">

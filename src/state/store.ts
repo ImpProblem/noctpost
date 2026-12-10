@@ -85,6 +85,8 @@ interface MailState {
   sendComposer: () => Promise<void>;
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
+  notificationsEnabled: boolean;
+  setNotifications: (enabled: boolean) => void;
   openSnooze: (ids?: string[]) => void;
   closeSnooze: () => void;
   applySnooze: (until: number) => Promise<void>;
@@ -210,6 +212,13 @@ export const useMail = create<MailState>((set, get) => {
     rulesOpen: false,
     composer: null,
     sidebarCollapsed: false,
+    notificationsEnabled: (() => {
+      try {
+        return localStorage.getItem("noct.notify") !== "off";
+      } catch {
+        return true;
+      }
+    })(),
     toasts: [],
 
     init: async () => {
@@ -270,6 +279,15 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     setAddOpen: (open) => set({ addOpen: open }),
+
+    setNotifications: (enabled) => {
+      set({ notificationsEnabled: enabled });
+      try {
+        localStorage.setItem("noct.notify", enabled ? "on" : "off");
+      } catch {
+        // ignore
+      }
+    },
 
     toggleSidebar: () => {
       const next = !get().sidebarCollapsed;

@@ -64,6 +64,8 @@ export default function App() {
     let unlisten: (() => void) | undefined;
     let timer: number | undefined;
 
+    let lastNotified: { id: string; at: number } | null = null;
+
     void listen<string>("mail:changed", () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(async () => {
@@ -76,25 +78,40 @@ export default function App() {
           .getState()
           .folders.filter((folder) => folder.kind === "inbox")
           .reduce((sum, folder) => sum + folder.unread, 0);
-        if (after > before) {
-          playNewMailSound();
-          state.pushToast("Новое письмо");
-          const fresh = useMail
-            .getState()
-            .threads.find((thread) => thread.unread);
-          if (fresh) {
-            void (async () => {
-              let granted = await isPermissionGranted();
-              if (!granted) granted = (await requestPermission()) === "granted";
-              if (granted) {
-                sendNotification({
-                  title: fresh.participants[0]?.name || fresh.participants[0]?.email || "noctpost",
-                  body: fresh.subject,
-                });
-              }
-            })();
+        if (after <= before) return;
+
+        const fresh = useMail.getState().threads.find((thread) => thread.unread);
+        if (!fresh) return;
+
+        // Only a genuinely new message deserves a sound. A sync that simply
+        // re-reports an old unread thread must stay silent.
+        const now = Date.now();
+        const recent = now - fresh.lastMessageAt < 10 * 60_000;
+        const duplicate =
+          lastNotified?.id === fresh.id && now - lastNotified.at < 5 * 60_000;
+        if (!recent || duplicate) return;
+        lastNotified = { id: fresh.id, at: now };
+
+        state.pushToast("Новое письмо");
+
+        const enabled = useMail.getState().notificationsEnabled;
+        const focused = await getCurrentWindow()
+          .isFocused()
+          .catch(() => false);
+        if (!enabled || focused) return;
+
+        playNewMailSound();
+
+        void (async () => {
+          let granted = await isPermissionGranted();
+          if (!granted) granted = (await requestPermission()) === "granted";
+          if (granted) {
+            sendNotification({
+              title: fresh.participants[0]?.name || fresh.participants[0]?.email || "noctpost",
+              body: fresh.subject,
+            });
           }
-        }
+        })();
       }, 700);
     }).then((fn) => {
       unlisten = fn;
