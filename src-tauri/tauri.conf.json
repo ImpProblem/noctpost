@@ -54,6 +54,15 @@
     "macOS": {
       "signingIdentity": "Apple Development: impproblem@gmail.com (6UJ34KUKP2)",
       "hardenedRuntime": false
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDlBQUUzMkFBNEYxMkY0M0YKUldRLzlCSlBxakt1bXZVdTdTbWI0dFZPVWFlMFV2Q3AvNFFYRWRLVTRnaVpPN3RlK2xla29hd2QK",
+      "endpoints": [
+        "https://github.com/ImpProblem/noctpost/releases/latest/download/latest.json"
+      ]
     }
   }
 }

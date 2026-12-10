@@ -1,0 +1,39 @@
+import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { isTauri } from "./api";
+
+let pending: Update | null = null;
+
+export interface AvailableUpdate {
+  version: string;
+  notes: string;
+}
+
+export async function checkForUpdate(): Promise<AvailableUpdate | null> {
+  if (!isTauri) return null;
+  pending = await check();
+  if (!pending) return null;
+  return { version: pending.version, notes: pending.body ?? "" };
+}
+
+export async function applyUpdate(
+  onProgress: (percent: number | null) => void,
+): Promise<void> {
+  if (!pending) throw new Error("обновление не найдено");
+  let total = 0;
+  let received = 0;
+
+  await pending.downloadAndInstall((event: DownloadEvent) => {
+    if (event.event === "Started") {
+      total = event.data.contentLength ?? 0;
+      onProgress(total ? 0 : null);
+    } else if (event.event === "Progress") {
+      received += event.data.chunkLength;
+      onProgress(total ? Math.min(100, Math.round((received / total) * 100)) : null);
+    } else if (event.event === "Finished") {
+      onProgress(100);
+    }
+  });
+
+  await relaunch();
+}

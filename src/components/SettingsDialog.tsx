@@ -27,6 +27,13 @@ export function SettingsDialog() {
   const sync = useMail((s) => s.sync);
   const notificationsEnabled = useMail((s) => s.notificationsEnabled);
   const setNotifications = useMail((s) => s.setNotifications);
+  const updateVersion = useMail((s) => s.updateVersion);
+  const updateChecking = useMail((s) => s.updateChecking);
+  const updateInstalling = useMail((s) => s.updateInstalling);
+  const updateProgress = useMail((s) => s.updateProgress);
+  const updateError = useMail((s) => s.updateError);
+  const checkUpdate = useMail((s) => s.checkUpdate);
+  const installUpdate = useMail((s) => s.installUpdate);
 
   const [confirming, setConfirming] = useState<string | null>(null);
 
@@ -126,6 +133,45 @@ export function SettingsDialog() {
                 </div>
               ))}
             </div>
+          </div>
+
+          <div className="settings-section">
+            <div className="settings-label">Обновления</div>
+            <div className="settings-account">
+              <div className="settings-account-text">
+                <div className="settings-account-name">Версия {APP_VERSION}</div>
+                <div className="settings-account-email">
+                  {updateInstalling
+                    ? updateProgress !== null
+                      ? `Загрузка ${updateProgress}%`
+                      : "Устанавливаем…"
+                    : updateVersion
+                      ? `Доступна ${updateVersion}`
+                      : updateChecking
+                        ? "Проверяем…"
+                        : "Проверка при запуске и по кнопке"}
+                </div>
+              </div>
+              {updateVersion && !updateInstalling ? (
+                <button className="btn primary" onClick={() => void installUpdate()}>
+                  Обновить
+                </button>
+              ) : (
+                <button
+                  className="btn"
+                  disabled={updateChecking || updateInstalling}
+                  onClick={() => void checkUpdate()}
+                >
+                  <Icon name="refresh" size={12} />
+                  Проверить
+                </button>
+              )}
+            </div>
+            {updateError && (
+              <div className="dialog-error" style={{ marginTop: 8 }}>
+                {updateError}
+              </div>
+            )}
           </div>
 
           <div className="settings-section">

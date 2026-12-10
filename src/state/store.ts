@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
+import { applyUpdate, checkForUpdate } from "../lib/updater";
 import {
   formatSnooze,
   forwardBlock,
@@ -87,6 +88,14 @@ interface MailState {
   toggleSidebar: () => void;
   notificationsEnabled: boolean;
   setNotifications: (enabled: boolean) => void;
+  updateVersion: string | null;
+  updateNotes: string;
+  updateChecking: boolean;
+  updateInstalling: boolean;
+  updateProgress: number | null;
+  updateError: string | null;
+  checkUpdate: (silent?: boolean) => Promise<void>;
+  installUpdate: () => Promise<void>;
   openSnooze: (ids?: string[]) => void;
   closeSnooze: () => void;
   applySnooze: (until: number) => Promise<void>;
@@ -212,6 +221,12 @@ export const useMail = create<MailState>((set, get) => {
     rulesOpen: false,
     composer: null,
     sidebarCollapsed: false,
+    updateVersion: null,
+    updateNotes: "",
+    updateChecking: false,
+    updateInstalling: false,
+    updateProgress: null,
+    updateError: null,
     notificationsEnabled: (() => {
       try {
         return localStorage.getItem("noct.notify") !== "off";
@@ -243,6 +258,7 @@ export const useMail = create<MailState>((set, get) => {
       if (threads[0]) await selectSingle(threads[0].id);
       if (boot.accounts.some((a) => (a.imapHost || a.provider === "gmail") && a.lastSyncAt === 0))
         void get().sync();
+      void get().checkUpdate(true);
     },
 
     reload: async () => {
@@ -277,6 +293,40 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     setAddOpen: (open) => set({ addOpen: open }),
+
+    checkUpdate: async (silent = false) => {
+      if (get().updateChecking || get().updateInstalling) return;
+      set({ updateChecking: true, updateError: null });
+      try {
+        const available = await checkForUpdate();
+        if (available) {
+          set({
+            updateVersion: available.version,
+            updateNotes: available.notes,
+            updateChecking: false,
+          });
+          if (!silent) get().pushToast(`Доступно обновление ${available.version}`);
+        } else {
+          set({ updateVersion: null, updateChecking: false });
+          if (!silent) get().pushToast("У вас последняя версия");
+        }
+      } catch (error) {
+        set({ updateChecking: false, updateError: String(error) });
+        if (!silent) get().pushToast("Не удалось проверить обновления");
+      }
+    },
+
+    installUpdate: async () => {
+      if (get().updateInstalling) return;
+      set({ updateInstalling: true, updateProgress: null, updateError: null });
+      try {
+        await applyUpdate((percent) => set({ updateProgress: percent }));
+        set({ updateInstalling: false });
+      } catch (error) {
+        set({ updateInstalling: false, updateError: String(error) });
+        get().pushToast("Обновление не установилось");
+      }
+    },
 
     setNotifications: (enabled) => {
       set({ notificationsEnabled: enabled });
