@@ -77,6 +77,9 @@ export interface ThreadSummary {
   messageCount: number;
   /** Unix ms until the thread stays snoozed, 0 when not snoozed. */
   snoozedUntil: number;
+  /** Local "done": hidden from the inbox, lives in Archive. */
+  archived: boolean;
+  trashed: boolean;
 }
 
 export interface Message {

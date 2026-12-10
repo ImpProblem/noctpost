@@ -64,7 +64,10 @@ const threads = demo.threads as unknown as DemoThread[];
 const messages = demo.messages as unknown as DemoMessage[];
 
 const readMap = new Map<string, boolean>();
-const threadOverrides = new Map<string, { folderId?: string; starred?: boolean }>();
+const threadOverrides = new Map<
+  string,
+  { folderId?: string; starred?: boolean; archived?: boolean; trashed?: boolean }
+>();
 const snoozeMap = new Map<string, number>();
 
 function messagesOf(threadId: string): DemoMessage[] {
@@ -107,19 +110,26 @@ function toSummary(thread: DemoThread): ThreadSummary {
     hasAttachments: msgs.some((m) => m.hasAttachments),
     messageCount: msgs.length,
     snoozedUntil: snoozeMap.get(thread.id) ?? 0,
+    archived: threadOverrides.get(thread.id)?.archived ?? false,
+    trashed: threadOverrides.get(thread.id)?.trashed ?? false,
   };
 }
 
 function matchesView(summary: ThreadSummary, view: string): boolean {
   const snoozed = summary.snoozedUntil > Date.now();
-  if (view === "snoozed") return snoozed;
+  const { archived, trashed } = summary;
+
+  if (view === "snoozed") return snoozed && !trashed;
+  if (view === "archive") return (archived || summary.folderKind === "archive") && !trashed;
+  if (view === "trash") return trashed || summary.folderKind === "trash";
+  if (trashed) return false;
   if (snoozed) return false;
 
   switch (view) {
     case "unified":
-      return summary.folderKind === "inbox";
+      return summary.folderKind === "inbox" && !archived;
     case "starred":
-      return summary.starred && summary.folderKind !== "trash";
+      return summary.starred && !archived;
     case "sent":
       return summary.folderKind === "sent";
     case "drafts":
@@ -170,10 +180,9 @@ function listThreads(filter: ThreadFilter): ThreadSummary[] {
     .map(toSummary)
     .filter((t) => {
       if (filter.view !== "unified") return matchesView(t, filter.view);
-      if (t.snoozedUntil > Date.now()) return false;
-      return filter.hideArchived
-        ? t.folderKind === "inbox"
-        : t.folderKind === "inbox" || t.folderKind === "archive";
+      if (t.trashed || t.snoozedUntil > Date.now()) return false;
+      if (t.folderKind !== "inbox") return false;
+      return filter.hideArchived ? !t.archived : true;
     })
     .filter((t) => !filter.accountId || t.accountId === filter.accountId)
     .filter((t) => !filter.unreadOnly || t.unread)
@@ -232,9 +241,24 @@ function search(query: string, limit: number): SearchHit[] {
 function moveThread(threadId: string, targetKind: string) {
   const thread = threads.find((t) => t.id === threadId);
   if (!thread) return;
+  const current = threadOverrides.get(threadId) ?? {};
+
+  // Archive and trash are local flags, mirroring the Rust core.
+  if (targetKind === "archive") {
+    threadOverrides.set(threadId, { ...current, archived: true, trashed: false });
+    return;
+  }
+  if (targetKind === "trash") {
+    threadOverrides.set(threadId, { ...current, trashed: true, archived: false });
+    return;
+  }
+  if (targetKind === "inbox") {
+    threadOverrides.set(threadId, { ...current, archived: false, trashed: false });
+    return;
+  }
+
   const target = folders.find((f) => f.accountId === thread.accountId && f.kind === targetKind);
   if (!target) return;
-  const current = threadOverrides.get(threadId) ?? {};
   threadOverrides.set(threadId, { ...current, folderId: target.id });
 }
 

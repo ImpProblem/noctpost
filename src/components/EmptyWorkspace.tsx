@@ -1,4 +1,5 @@
 import { useMail } from "../state/store";
+import { DoneToggle } from "./DoneToggle";
 import { EmptyArt } from "./EmptyArt";
 import { Icon } from "./Icon";
 
@@ -28,6 +29,10 @@ export function EmptyWorkspace() {
             <Icon name="plus" size={13} />
             Добавить аккаунт
           </button>
+        </div>
+
+        <div className="empty-filter">
+          <DoneToggle />
         </div>
       </div>
 

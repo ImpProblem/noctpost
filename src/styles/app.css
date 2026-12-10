@@ -994,6 +994,11 @@ html.platform-mac .sidebar {
   margin-top: 20px;
 }
 
+.empty-filter {
+  margin-top: 12px;
+  color: var(--text-3);
+}
+
 .workspace-owl {
   position: absolute;
   right: -34px;

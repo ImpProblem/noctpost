@@ -160,6 +160,10 @@ pub struct ThreadSummary {
     pub message_count: i64,
     /// Unix ms while the thread is snoozed, 0 when it is not.
     pub snoozed_until: i64,
+    /// Local "done" flag: archived threads leave the inbox without touching IMAP.
+    pub archived: bool,
+    /// Local trash flag.
+    pub trashed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

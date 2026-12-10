@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
 import type { ThreadSummary } from "../types";
+import { DoneToggle } from "./DoneToggle";
 import { EmptyArt } from "./EmptyArt";
 import { Icon, StarIcon } from "./Icon";
 
@@ -151,8 +152,6 @@ export function ThreadList() {
   const selection = useMail((s) => s.selection);
   const bulk = useMail((s) => s.bulk);
   const clearSelection = useMail((s) => s.clearSelection);
-  const hideArchived = useMail((s) => s.hideArchived);
-  const setHideArchived = useMail((s) => s.setHideArchived);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const unreadCount = useMemo(() => threads.filter((t) => t.unread).length, [threads]);
@@ -192,22 +191,7 @@ export function ThreadList() {
         <span className="list-title">{title}</span>
         <span className="list-count">{threads.length}</span>
         <div className="list-actions">
-          {view === "unified" && (
-            <button
-              className={`toggle${hideArchived ? " on" : ""}`}
-              onClick={() => void setHideArchived(!hideArchived)}
-              title={
-                hideArchived
-                  ? "Показать письма, отмеченные выполненными (в архиве)"
-                  : "Скрывать письма, отмеченные выполненными"
-              }
-            >
-              <span className="toggle-track">
-                <span className="toggle-knob" />
-              </span>
-              <span className="toggle-text">Выполненные</span>
-            </button>
-          )}
+          {view === "unified" && <DoneToggle />}
           <button
             className="icon-btn"
             title="Синхронизировать (⌘R)"
