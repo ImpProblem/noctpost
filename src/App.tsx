@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   isPermissionGranted,
   requestPermission,
@@ -93,6 +94,18 @@ export default function App() {
   }, []);
 
   useHotkeys();
+
+  const unreadBadge = useMail((s) =>
+    s.folders.filter((folder) => folder.kind === "inbox").reduce((sum, folder) => sum + folder.unread, 0),
+  );
+
+  // Dock badge: the number of unread inbox messages.
+  useEffect(() => {
+    if (!isTauri) return;
+    void getCurrentWindow()
+      .setBadgeCount(unreadBadge > 0 ? unreadBadge : undefined)
+      .catch(() => undefined);
+  }, [unreadBadge]);
 
   if (!ready) {
     return (

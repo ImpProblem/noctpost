@@ -742,13 +742,7 @@ impl Store {
         )?;
 
         let thread_id = match existing {
-            Some(id) => {
-                tx.execute(
-                    "UPDATE threads SET folder_id = ?2 WHERE id = ?1",
-                    params![id, incoming.folder_id],
-                )?;
-                id
-            }
+            Some(id) => id,
             None => {
                 let id = format!("th-{}", uuid::Uuid::new_v4());
                 tx.execute(

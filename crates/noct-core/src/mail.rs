@@ -78,31 +78,81 @@ pub fn verify_login(input: &NewAccount) -> Result<()> {
     Ok(())
 }
 
-/// Sync INBOX of one account. Returns counters for the UI.
+/// Sync one account: INBOX first, then the other server folders best-effort.
 pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<SyncReport> {
     let mut session = open_session(account, password)?;
 
     // 1. Mailboxes -> folders.
-    let mut folders = 0i64;
+    let mut listed: Vec<(String, FolderKind)> = Vec::new();
     if let Ok(names) = session.list(None, Some("*")) {
-        for (index, name) in names.iter().enumerate() {
+        for name in names.iter() {
             let mailbox = name.name().to_string();
             let kind = FolderKind::from_mailbox_name(&mailbox);
-            store.upsert_folder(&account.id, &mailbox, kind, index as i64)?;
-            folders += 1;
+            listed.push((mailbox, kind));
         }
+    }
+    let mut folders = Vec::new();
+    for (index, (mailbox, kind)) in listed.iter().enumerate() {
+        let id = store.upsert_folder(&account.id, mailbox, *kind, index as i64)?;
+        folders.push((mailbox.clone(), *kind, id));
     }
 
     let inbox_folder = store.upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)?;
 
-    // 2. INBOX headers.
-    let mailbox = session.select("INBOX").context("выбор INBOX")?;
-    let inbox_total = mailbox.exists as i64;
+    // 2. INBOX: the part that must succeed.
+    let (fetched_inbox, inbox_total) =
+        sync_mailbox(&mut session, store, account, "INBOX", &inbox_folder, FETCH_WINDOW)?;
 
-    // Incremental: after the first pass we only ask for UIDs newer than the
-    // last one we stored, unless UIDVALIDITY changed (then everything is new).
+    // 3. Other folders: a failure here must not poison the account sync.
+    let mut fetched = fetched_inbox;
+    for (mailbox, kind, folder_id) in &folders {
+        if mailbox.eq_ignore_ascii_case("INBOX") {
+            continue;
+        }
+        if matches!(
+            kind,
+            FolderKind::Sent
+                | FolderKind::Drafts
+                | FolderKind::Trash
+                | FolderKind::Spam
+                | FolderKind::Archive
+                | FolderKind::Custom
+        ) {
+            if let Ok((count, _)) =
+                sync_mailbox(&mut session, store, account, mailbox, folder_id, 100)
+            {
+                fetched += count;
+            }
+        }
+    }
+
+    session.logout().ok();
+    store.set_last_sync(&account.id, chrono::Utc::now().timestamp_millis())?;
+
+    Ok(SyncReport {
+        account_id: account.id.clone(),
+        email: account.email.clone(),
+        fetched,
+        inbox_total,
+        folders: folders.len() as i64,
+        error: None,
+    })
+}
+
+/// Pulls one mailbox incrementally and prunes messages deleted on the server.
+fn sync_mailbox(
+    session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
+    store: &Store,
+    account: &Account,
+    mailbox_name: &str,
+    folder_id: &str,
+    window: usize,
+) -> Result<(i64, i64)> {
+    let mailbox = session.select(mailbox_name).context("выбор папки")?;
+    let exists = mailbox.exists as i64;
+
     let validity = mailbox.uid_validity.unwrap_or(0) as i64;
-    let stored = store.folder_sync(&inbox_folder)?;
+    let stored = store.folder_sync(folder_id)?;
     let full = stored
         .map(|(stored_validity, _)| stored_validity != validity || validity == 0)
         .unwrap_or(true);
@@ -123,14 +173,12 @@ pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<
     };
     uids.sort_unstable();
     if full {
-        let start = uids.len().saturating_sub(FETCH_WINDOW);
+        let start = uids.len().saturating_sub(window);
         uids = uids[start..].to_vec();
     }
 
     let newest_uid = uids.iter().copied().max().unwrap_or(previous_uid);
-    let uids = &uids[..];
 
-    // 3. Fetch bodies in batches and store them.
     let mut fetched = 0i64;
     for chunk in uids.chunks(BATCH) {
         let set = chunk
@@ -139,11 +187,8 @@ pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<
             .collect::<Vec<_>>()
             .join(",");
         let messages = match session.uid_fetch(&set, "(UID FLAGS BODY.PEEK[])") {
-            Ok(m) => m,
-            Err(e) => {
-                session.logout().ok();
-                return Err(anyhow!("fetch {set}: {e}"));
-            }
+            Ok(messages) => messages,
+            Err(error) => return Err(anyhow!("fetch {set}: {error}")),
         };
 
         for item in messages.iter() {
@@ -156,8 +201,8 @@ pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<
                 .any(|flag| matches!(flag, Flag::Seen));
             if let Some(incoming) = parse_message(
                 &account.id,
-                &inbox_folder,
-                "INBOX",
+                folder_id,
+                mailbox_name,
                 uid,
                 !seen,
                 body,
@@ -168,49 +213,32 @@ pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<
         }
     }
 
-    // Mirror server-side deletions: a message gone from INBOX should not
-    // linger locally after it was moved or deleted in another client.
+    // Mirror server-side deletions for this mailbox.
     if let Ok(remote) = session.uid_search("ALL") {
         let remote: std::collections::HashSet<u32> = remote.into_iter().collect();
-        let local = store.folder_uids(&account.id, "INBOX")?;
+        let local = store.folder_uids(&account.id, mailbox_name)?;
         let stale: Vec<i64> = local
             .into_iter()
             .filter(|uid| !remote.contains(&(*uid as u32)))
             .collect();
         if !stale.is_empty() {
-            let removed = store.delete_messages(&account.id, "INBOX", &stale)?;
+            let removed = store.delete_messages(&account.id, mailbox_name, &stale)?;
             if removed > 0 {
-                eprintln!("sync {}: -{} removed", account.email, removed);
+                eprintln!("sync {} {mailbox_name}: -{removed} removed", account.email);
             }
         }
     }
 
     if fetched > 0 {
         eprintln!(
-            "sync {}: +{} (full={}, window={})",
+            "sync {} {mailbox_name}: +{fetched} (full={full}, window={})",
             account.email,
-            fetched,
-            full,
             uids.len()
         );
     }
 
-    session.logout().ok();
-    store.set_folder_sync(
-        &inbox_folder,
-        validity,
-        newest_uid.max(previous_uid) as i64,
-    )?;
-    store.set_last_sync(&account.id, chrono::Utc::now().timestamp_millis())?;
-
-    Ok(SyncReport {
-        account_id: account.id.clone(),
-        email: account.email.clone(),
-        fetched,
-        inbox_total,
-        folders,
-        error: None,
-    })
+    store.set_folder_sync(folder_id, validity, newest_uid.max(previous_uid) as i64)?;
+    Ok((fetched, exists))
 }
 
 #[allow(clippy::too_many_arguments)]
