@@ -4,9 +4,12 @@
 const SOURCES = ["/sounds/owl-1.mp3", "/sounds/owl-2.mp3"];
 
 const VOLUME = 0.55;
+/// Never chime twice within this window, whatever the number of synced accounts.
+const MIN_GAP_MS = 8000;
 
 let players: HTMLAudioElement[] | null = null;
 let lastIndex = -1;
+let lastPlayedAt = 0;
 let primed = false;
 
 function pool(): HTMLAudioElement[] {
@@ -23,6 +26,10 @@ function pool(): HTMLAudioElement[] {
 
 /** Plays one of the owl calls, never the same one twice in a row. */
 export function playNewMailSound(): void {
+  const now = Date.now();
+  if (now - lastPlayedAt < MIN_GAP_MS) return;
+  lastPlayedAt = now;
+
   const items = pool();
   let index = Math.floor(Math.random() * items.length);
   if (items.length > 1 && index === lastIndex) {
@@ -42,22 +49,22 @@ export function playNewMailSound(): void {
 /**
  * Web views block sound until the user interacts with the document once.
  * Called from the first click or key press so later chimes are not swallowed.
+ * Everything is muted (`muted`, not just volume 0), so priming is inaudible.
  */
 export function primeNewMailSound(): void {
   if (primed) return;
   primed = true;
   for (const audio of pool()) {
-    const previous = audio.volume;
-    audio.volume = 0;
+    audio.muted = true;
     void audio
       .play()
       .then(() => {
         audio.pause();
         audio.currentTime = 0;
-        audio.volume = previous;
       })
-      .catch(() => {
-        audio.volume = previous;
+      .catch(() => undefined)
+      .finally(() => {
+        audio.muted = false;
       });
   }
 }
