@@ -199,6 +199,10 @@ fn sync_mailbox(
                 .flags()
                 .iter()
                 .any(|flag| matches!(flag, Flag::Seen));
+            let flagged = item
+                .flags()
+                .iter()
+                .any(|flag| matches!(flag, Flag::Flagged));
             if let Some(incoming) = parse_message(
                 &account.id,
                 folder_id,
@@ -207,7 +211,10 @@ fn sync_mailbox(
                 !seen,
                 body,
             ) {
-                store.upsert_incoming(&incoming)?;
+                let thread_id = store.upsert_incoming(&incoming)?;
+                if flagged {
+                    store.set_thread_starred(&thread_id, true)?;
+                }
                 fetched += 1;
             }
         }
@@ -327,6 +334,7 @@ fn parse_message(
         unread,
         has_attachments: !attachments.is_empty(),
         message_id_header: parsed.message_id().map(str::to_string),
+        remote_id: None,
         attachments,
     })
 }
@@ -399,8 +407,8 @@ fn strip_tags(html: &str) -> String {
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Sends a message over SMTP (implicit TLS) and returns nothing on success.
-pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str) -> Result<()> {
+/// Builds the MIME message (text + attachments) shared by SMTP and Gmail.
+fn build_email(input: &OutgoingMessage, account: &Account) -> Result<Email> {
     let recipients = input
         .to
         .iter()
@@ -410,12 +418,6 @@ pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str)
         .count();
     if recipients == 0 {
         return Err(anyhow!("не указан получатель"));
-    }
-    if account.smtp_security != "tls" {
-        return Err(anyhow!(
-            "пока поддерживается только SSL/TLS SMTP (smtp_security = {})",
-            account.smtp_security
-        ));
     }
 
     let from = Mailbox::new(
@@ -486,6 +488,25 @@ pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str)
     }
     .map_err(|e| anyhow!("сборка письма: {e}"))?;
 
+    Ok(email)
+}
+
+/// Raw RFC 5322 bytes, for Gmail's `messages.send`.
+pub fn build_raw(input: &OutgoingMessage, account: &Account) -> Result<Vec<u8>> {
+    Ok(build_email(input, account)?.formatted())
+}
+
+/// Sends a message over SMTP (implicit TLS) and returns nothing on success.
+pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str) -> Result<()> {
+    if account.smtp_security != "tls" {
+        return Err(anyhow!(
+            "пока поддерживается только SSL/TLS SMTP (smtp_security = {})",
+            account.smtp_security
+        ));
+    }
+
+    let email = build_email(input, account)?;
+
     let tls = TlsParameters::new(account.smtp_host.clone())
         .map_err(|e| anyhow!("TLS: {e}"))?;
     let mailer = SmtpTransport::builder_dangerous(account.smtp_host.as_str())
@@ -503,8 +524,36 @@ pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str)
     Ok(())
 }
 
-/// Blocks on IMAP IDLE until the INBOX changes. Keeps the connection alive
-/// with the RFC 2177 keep-alive, then returns so the caller can reconnect.
+/// Parses raw RFC 5322 bytes into the store. Used by Gmail, where the API
+/// hands back the original message and IMAP-style UIDs do not exist.
+#[allow(clippy::too_many_arguments)]
+pub fn ingest_raw(
+    store: &Store,
+    account_id: &str,
+    folder_id: &str,
+    mailbox: &str,
+    uid: u32,
+    unread: bool,
+    starred: bool,
+    thread_key_override: Option<&str>,
+    remote_id: Option<&str>,
+    raw: &[u8],
+) -> Option<String> {
+    let mut incoming = parse_message(account_id, folder_id, mailbox, uid, unread, raw)?;
+    if let Some(key) = thread_key_override {
+        incoming.thread_key = key.to_string();
+    }
+    if let Some(remote) = remote_id {
+        // Gmail has no IMAP UIDs; the provider id is the stable key.
+        incoming.id = format!("{account_id}:gmail:{remote}");
+        for (index, attachment) in incoming.attachments.iter_mut().enumerate() {
+            attachment.id = format!("{}:att:{index}", incoming.id);
+        }
+        incoming.remote_id = Some(remote.to_string());
+    }
+    store.upsert_incoming(&incoming).ok()
+}
+
 pub fn wait_for_change(account: &Account, password: &str) -> Result<()> {
     let mut session = open_session(account, password)?;
     session.select("INBOX").context("выбор INBOX для IDLE")?;

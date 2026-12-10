@@ -104,6 +104,9 @@ pub struct Account {
 
 impl Account {
     pub fn is_configured(&self) -> bool {
+        if self.provider == "gmail" {
+            return !self.username.is_empty();
+        }
         !self.imap_host.is_empty() && !self.username.is_empty()
     }
 }
@@ -317,6 +320,8 @@ pub struct IncomingMessage {    pub id: String,
     pub unread: bool,
     pub has_attachments: bool,
     pub message_id_header: Option<String>,
+    /// Provider-specific message id (Gmail uses its own).
+    pub remote_id: Option<String>,
     pub attachments: Vec<IncomingAttachment>,
 }
 

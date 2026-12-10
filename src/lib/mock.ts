@@ -186,8 +186,10 @@ function listThreads(filter: ThreadFilter): ThreadSummary[] {
     .filter((t) => {
       if (filter.view !== "unified") return matchesView(t, filter.view);
       if (t.trashed || t.snoozedUntil > Date.now()) return false;
-      if (t.folderKind !== "inbox") return false;
-      return filter.hideArchived ? !t.archived : true;
+      if (filter.hideArchived) {
+        return t.folderKind === "inbox" && !t.archived;
+      }
+      return t.folderKind === "inbox" || t.folderKind === "archive";
     })
     .filter((t) => !filter.accountId || t.accountId === filter.accountId)
     .filter((t) => !filter.unreadOnly || t.unread)
@@ -451,6 +453,8 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       result = null;
       break;
     }
+    case "gmail_auth":
+      return Promise.reject(new Error("Gmail OAuth доступен только в приложении"));
     case "add_account": {
       const input = a.input as NewAccountInput;
       const account: Account = {

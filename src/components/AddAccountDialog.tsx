@@ -185,6 +185,27 @@ export function AddAccountDialog() {
         </div>
 
         <div className="dialog-actions">
+          <button
+            type="button"
+            className="btn gmail-connect"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                await api.gmailAuth();
+                setOpen(false);
+                pushToast("Gmail подключён");
+                void sync();
+              } catch (cause) {
+                setError(String(cause));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Почта Google
+          </button>
           <button type="button" className="btn" onClick={() => setOpen(false)}>
             Отмена
           </button>

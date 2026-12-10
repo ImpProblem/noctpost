@@ -38,7 +38,11 @@
 
 ## M3 — Gmail и Outlook
 
-- Gmail API через OAuth 2.0 (PKCE), `users.messages`, `historyId` для инкремента.
+- [x] Gmail API через OAuth 2.0 (PKCE), loopback-редирект, токены в Keychain.
+- [x] `messages.get(format=raw)` + наш MIME-парсер; HTML и вложения.
+- [x] Первичная выгрузка INBOX/Отправленные/Спам/Корзина/Черновики/Архив (лимиты под квоту).
+- [x] Инкремент по `historyId`, включая изменения меток и удаления.
+- [x] Архив/корзина/звёзды/прочитанность через `messages.batchModify`, отправка через `messages.send`.
 - Microsoft Graph: `mailFolders`, `messages/delta`.
 - Хранение токенов, refresh, отзыв доступа.
 - Fallback на IMAP, если OAuth-приложение не настроено.

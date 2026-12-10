@@ -2297,3 +2297,13 @@ html.platform-mac .sidebar {
 .composer-toggle:hover {
   color: var(--text-2);
 }
+
+.gmail-connect {
+  margin-right: auto;
+  border-color: var(--accent-line);
+  color: var(--accent-strong);
+}
+
+.gmail-connect:hover {
+  background: var(--accent-soft);
+}

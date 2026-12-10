@@ -234,7 +234,8 @@ export const useMail = create<MailState>((set, get) => {
         })(),
       });
       if (threads[0]) await selectSingle(threads[0].id);
-      if (boot.accounts.some((a) => a.imapHost && a.lastSyncAt === 0)) void get().sync();
+      if (boot.accounts.some((a) => (a.imapHost || a.provider === "gmail") && a.lastSyncAt === 0))
+        void get().sync();
     },
 
     reload: async () => {

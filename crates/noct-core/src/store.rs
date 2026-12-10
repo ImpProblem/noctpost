@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS messages (
     mailbox           TEXT NOT NULL DEFAULT '',
     uid               INTEGER NOT NULL DEFAULT 0,
     message_id_header TEXT,
+    remote_id         TEXT,
     from_name         TEXT NOT NULL,
     from_email        TEXT NOT NULL,
     to_addr           TEXT NOT NULL DEFAULT '[]',
@@ -111,6 +112,11 @@ CREATE TABLE IF NOT EXISTS rules (
     action     TEXT NOT NULL,
     enabled    INTEGER NOT NULL DEFAULT 1,
     position   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS gmail_state (
+    account_id TEXT PRIMARY KEY,
+    history_id TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS folder_sync (
@@ -429,9 +435,10 @@ impl Store {
 
         match filter.view.as_str() {
             "unified" => {
-                sql.push_str(" AND f.kind = 'inbox' AND t.trashed = 0");
                 if filter.hide_archived {
-                    sql.push_str(" AND t.archived = 0");
+                    sql.push_str(" AND f.kind = 'inbox' AND t.archived = 0 AND t.trashed = 0");
+                } else {
+                    sql.push_str(" AND f.kind IN ('inbox', 'archive') AND t.trashed = 0");
                 }
                 sql.push_str(&visible);
             }
@@ -750,7 +757,17 @@ impl Store {
         )?;
 
         let thread_id = match existing {
-            Some(id) => id,
+            Some(id) => {
+                // An existing message changing labels (Gmail archive, trash,
+                // move in another client) should move its thread as well.
+                if was_new > 0 {
+                    tx.execute(
+                        "UPDATE threads SET folder_id = ?2 WHERE id = ?1",
+                        params![id, incoming.folder_id],
+                    )?;
+                }
+                id
+            }
             None => {
                 let id = format!("th-{}", uuid::Uuid::new_v4());
                 tx.execute(
@@ -776,17 +793,18 @@ impl Store {
 
         tx.execute(
             "INSERT INTO messages(id, thread_id, account_id, mailbox, uid, \
-             message_id_header, from_name, from_email, to_addr, cc_addr, subject, body_text, \
-             body_html, date, unread, has_attachments) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
+             message_id_header, remote_id, from_name, from_email, to_addr, cc_addr, subject, \
+             body_text, body_html, date, unread, has_attachments) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
              ON CONFLICT(id) DO UPDATE SET \
              thread_id = excluded.thread_id, account_id = excluded.account_id, \
              mailbox = excluded.mailbox, uid = excluded.uid, \
-             message_id_header = excluded.message_id_header, from_name = excluded.from_name, \
-             from_email = excluded.from_email, to_addr = excluded.to_addr, \
-             cc_addr = excluded.cc_addr, subject = excluded.subject, \
-             body_text = excluded.body_text, body_html = excluded.body_html, \
-             date = excluded.date, has_attachments = excluded.has_attachments",
+             message_id_header = excluded.message_id_header, remote_id = excluded.remote_id, \
+             from_name = excluded.from_name, from_email = excluded.from_email, \
+             to_addr = excluded.to_addr, cc_addr = excluded.cc_addr, \
+             subject = excluded.subject, body_text = excluded.body_text, \
+             body_html = excluded.body_html, date = excluded.date, \
+             has_attachments = excluded.has_attachments",
             params![
                 incoming.id,
                 thread_id,
@@ -794,6 +812,7 @@ impl Store {
                 incoming.mailbox,
                 incoming.uid,
                 incoming.message_id_header,
+                incoming.remote_id,
                 incoming.from.name,
                 incoming.from.email,
                 serde_json::to_string(&incoming.to)?,
@@ -1156,6 +1175,28 @@ impl Store {
         Ok(applied)
     }
 
+    pub fn gmail_history(&self, account_id: &str) -> Result<Option<String>> {
+        let conn = self.lock();
+        Ok(conn
+            .query_row(
+                "SELECT history_id FROM gmail_state WHERE account_id = ?1",
+                params![account_id],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+            .filter(|value| !value.is_empty()))
+    }
+
+    pub fn set_gmail_history(&self, account_id: &str, history_id: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO gmail_state(account_id, history_id) VALUES (?1, ?2) \
+             ON CONFLICT(account_id) DO UPDATE SET history_id = excluded.history_id",
+            params![account_id, history_id],
+        )?;
+        Ok(())
+    }
+
     pub fn folder_sync(&self, folder_id: &str) -> Result<Option<(i64, i64)>> {
         let conn = self.lock();
         Ok(conn
@@ -1176,6 +1217,37 @@ impl Store {
             params![folder_id, uid_validity, last_uid],
         )?;
         Ok(())
+    }
+
+    pub fn set_thread_starred(&self, thread_id: &str, starred: bool) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE threads SET starred = ?2 WHERE id = ?1",
+            params![thread_id, starred as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Drops messages by provider id (Gmail), cleaning empty threads.
+    pub fn delete_messages_by_remote(&self, account_id: &str, remote_ids: &[String]) -> Result<usize> {
+        if remote_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let placeholders = vec!["?"; remote_ids.len()].join(",");
+        let sql = format!(
+            "DELETE FROM messages WHERE account_id = ? AND remote_id IN ({placeholders})"
+        );
+        let mut args: Vec<Value> = vec![Value::Text(account_id.to_string())];
+        args.extend(remote_ids.iter().map(|id| Value::Text(id.clone())));
+        let removed = tx.execute(&sql, params_from_iter(args))?;
+        tx.execute(
+            "DELETE FROM threads WHERE id NOT IN (SELECT thread_id FROM messages)",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(removed)
     }
 
     /// UIDs stored locally for a mailbox.
@@ -1222,15 +1294,18 @@ impl Store {
     }
 
     /// (account_id, mailbox, uid) for messages of the given threads.
-    pub fn message_refs(&self, thread_ids: &[String]) -> Result<Vec<(String, String, i64)>> {
+    pub fn message_refs(
+        &self,
+        thread_ids: &[String],
+    ) -> Result<Vec<(String, String, i64, Option<String>)>> {
         if thread_ids.is_empty() {
             return Ok(Vec::new());
         }
         let conn = self.lock();
         let placeholders = vec!["?"; thread_ids.len()].join(",");
         let sql = format!(
-            "SELECT account_id, mailbox, uid FROM messages \
-             WHERE thread_id IN ({placeholders}) AND uid > 0 AND mailbox <> ''"
+            "SELECT account_id, mailbox, uid, remote_id FROM messages \
+             WHERE thread_id IN ({placeholders}) AND (uid > 0 OR remote_id IS NOT NULL)"
         );
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt
@@ -1239,10 +1314,46 @@ impl Store {
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, i64>(2)?,
+                    r.get::<_, Option<String>>(3)?,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
+    }
+
+    /// Adds an OAuth (Gmail) account: no IMAP host, password lives as a token
+    /// blob in the secret store.
+    pub fn add_oauth_account(&self, name: &str, email: &str) -> Result<Account> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for demo_id in DEMO_ACCOUNT_IDS {
+            tx.execute("DELETE FROM accounts WHERE id = ?1", params![demo_id])?;
+        }
+        let existing: i64 = tx.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
+        let color = ACCOUNT_COLORS[(existing as usize) % ACCOUNT_COLORS.len()].to_string();
+        let id = format!("acc-{}", uuid::Uuid::new_v4());
+        tx.execute(
+            "INSERT INTO accounts(id, name, provider, email, color, username, imap_host, imap_port, \
+             imap_security, smtp_host, smtp_port, smtp_security) \
+             VALUES (?1, ?2, 'gmail', ?3, ?4, ?3, '', 993, 'tls', '', 465, 'tls')",
+            params![id, name, email, color],
+        )?;
+        tx.commit()?;
+        Ok(Account {
+            id,
+            name: name.to_string(),
+            provider: "gmail".to_string(),
+            email: email.to_string(),
+            color,
+            username: email.to_string(),
+            imap_host: String::new(),
+            imap_port: 993,
+            imap_security: "tls".to_string(),
+            smtp_host: String::new(),
+            smtp_port: 465,
+            smtp_security: "tls".to_string(),
+            last_sync_at: 0,
+        })
     }
 
     /// Bytes of one stored attachment, for "save as".
@@ -1411,7 +1522,7 @@ impl Store {
 /// Columns added after the first schema version. SQLite has no
 /// `ADD COLUMN IF NOT EXISTS`, so we check `table_info` first.
 fn migrate_columns(conn: &Connection) {
-    let additions: [(&str, &str, &str); 15] = [
+    let additions: [(&str, &str, &str); 16] = [
         ("accounts", "username", "TEXT NOT NULL DEFAULT ''"),
         ("accounts", "imap_host", "TEXT NOT NULL DEFAULT ''"),
         ("accounts", "imap_port", "INTEGER NOT NULL DEFAULT 993"),
@@ -1427,6 +1538,7 @@ fn migrate_columns(conn: &Connection) {
         ("messages", "mailbox", "TEXT NOT NULL DEFAULT ''"),
         ("messages", "uid", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "message_id_header", "TEXT"),
+        ("messages", "remote_id", "TEXT"),
     ];
 
     for (table, column, decl) in additions {
@@ -1745,6 +1857,7 @@ mod tests {
                     unread: uid == 2,
                     has_attachments: false,
                     message_id_header: None,
+                    remote_id: None,
                     attachments: vec![],
                 })
                 .unwrap();
@@ -1816,6 +1929,7 @@ mod tests {
                     unread: false,
                     has_attachments: false,
                     message_id_header: None,
+                    remote_id: None,
                     attachments: vec![],
                 })
                 .unwrap();
@@ -1850,6 +1964,7 @@ mod tests {
                 unread: true,
                 has_attachments: false,
                 message_id_header: None,
+                remote_id: None,
                 attachments: vec![],
             })
             .unwrap();
@@ -1919,6 +2034,7 @@ mod tests {
                 unread: true,
                 has_attachments: false,
                 message_id_header: None,
+                remote_id: None,
                 attachments: vec![],
             })
             .unwrap();
@@ -1956,6 +2072,7 @@ mod tests {
                 unread: true,
                 has_attachments: false,
                 message_id_header: None,
+                remote_id: None,
                 attachments: vec![],
             })
             .unwrap();
@@ -2010,6 +2127,7 @@ mod tests {
             unread: true,
             has_attachments: false,
             message_id_header: None,
+            remote_id: None,
             attachments: vec![],
         };
         store.upsert_incoming(&build()).unwrap();

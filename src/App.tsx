@@ -22,6 +22,7 @@ import { ThreadList } from "./components/ThreadList";
 import { Toasts } from "./components/Toasts";
 import { useHotkeys } from "./hooks/useHotkeys";
 import { isTauri } from "./lib/api";
+import { playNewMailSound, primeNewMailSound } from "./lib/notify-sound";
 import { useMail } from "./state/store";
 
 export default function App() {
@@ -46,6 +47,17 @@ export default function App() {
     document.documentElement.classList.toggle("platform-mac", /Mac/i.test(navigator.userAgent));
   }, []);
 
+  // Unlock audio on the first real interaction, so the later chime is not blocked.
+  useEffect(() => {
+    const unlock = () => primeNewMailSound();
+    window.addEventListener("pointerdown", unlock, { once: true });
+    window.addEventListener("keydown", unlock, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
   // IMAP IDLE: the Rust side pushes this when any inbox changes.
   useEffect(() => {
     if (!isTauri) return;
@@ -65,6 +77,7 @@ export default function App() {
           .folders.filter((folder) => folder.kind === "inbox")
           .reduce((sum, folder) => sum + folder.unread, 0);
         if (after > before) {
+          playNewMailSound();
           state.pushToast("Новое письмо");
           const fresh = useMail
             .getState()

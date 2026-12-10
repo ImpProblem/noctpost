@@ -4,6 +4,8 @@ use noct_core::{
     Account, Bootstrap, NewAccount, NewRule, OutgoingMessage, Rule, SearchHit, Store, SyncReport,
     PersonSuggestion, ThreadDetail, ThreadFilter, ThreadSummary,
 };
+mod gmail;
+
 use tauri::{Emitter, Manager, State};
 
 /// Keychain service name. Passwords live here, never in the database.
@@ -123,15 +125,40 @@ fn secret_entry(email: &str) -> Result<keyring::Entry, String> {
 
 /// Best-effort: mirror the local read state to the server so other clients
 /// (and the next sync) agree with us.
+
+/// True when the threads belong to a Gmail account.
+fn gmail_account_for(store: &Store, thread_ids: &[String]) -> Result<Option<Account>, ()> {
+    let refs = store.message_refs(thread_ids).map_err(|_| ())?;
+    for (account_id, _, _, _) in refs {
+        if let Ok(Some(account)) = store.get_account(&account_id) {
+            if account.provider == "gmail" {
+                return Ok(Some(account));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn push_flags(store: Arc<Store>, thread_ids: Vec<String>, kind: FlagKind, value: bool) {
     std::thread::spawn(move || {
+        if let Ok(Some(account)) = gmail_account_for(&store, &thread_ids) {
+            let (add, remove): (&[&str], &[&str]) = match (kind, value) {
+                (FlagKind::Seen, true) => (&[], &["UNREAD"]),
+                (FlagKind::Seen, false) => (&["UNREAD"], &[]),
+                (FlagKind::Flagged, true) => (&["STARRED"], &[]),
+                (FlagKind::Flagged, false) => (&[], &["STARRED"]),
+            };
+            let _ = gmail::set_labels(&store, &account, &thread_ids, add, remove);
+            return;
+        }
+
         let refs = match store.message_refs(&thread_ids) {
             Ok(refs) => refs,
             Err(_) => return,
         };
         let mut groups: std::collections::HashMap<(String, String), Vec<u32>> =
             std::collections::HashMap::new();
-        for (account_id, mailbox, uid) in refs {
+        for (account_id, mailbox, uid, _remote) in refs {
             groups
                 .entry((account_id, mailbox))
                 .or_default()
@@ -244,7 +271,22 @@ async fn move_threads(
     state
         .store
         .move_threads(&thread_ids, &target_kind)
-        .map_err(err)
+        .map_err(err)?;
+
+    let store = state.store.clone();
+    let ids = thread_ids.clone();
+    let kind = target_kind.clone();
+    std::thread::spawn(move || {
+        if let Ok(Some(account)) = gmail_account_for(&store, &ids) {
+            let _ = match kind.as_str() {
+                "archive" => gmail::archive(&store, &account, &ids),
+                "trash" => gmail::trash(&store, &account, &ids),
+                "inbox" => gmail::unarchive(&store, &account, &ids),
+                _ => Ok(()),
+            };
+        }
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -328,7 +370,11 @@ async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>, String>
 
         let worker_store = store.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
-            noct_core::mail::sync_account(&worker_store, &account, &password)
+            if account.provider == "gmail" {
+                gmail::sync_account(&worker_store, &account)
+            } else {
+                noct_core::mail::sync_account(&worker_store, &account, &password)
+            }
         })
         .await;
 
@@ -355,7 +401,11 @@ async fn sync_account(
     let password = password_for(&account.email)?;
 
     tauri::async_runtime::spawn_blocking(move || {
-        noct_core::mail::sync_account(&store, &account, &password)
+        if account.provider == "gmail" {
+            gmail::sync_account(&store, &account)
+        } else {
+            noct_core::mail::sync_account(&store, &account, &password)
+        }
     })
     .await
     .map_err(err)?
@@ -394,8 +444,13 @@ async fn send_message(state: State<'_, AppState>, input: OutgoingMessage) -> Res
 
     let worker_input = input.clone();
     let worker_account = account.clone();
+    let worker_store = store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        noct_core::mail::send_outgoing(&worker_input, &worker_account, &password)
+        if worker_account.provider == "gmail" {
+            gmail::send(&worker_store, &worker_account, &worker_input).map(|_| ())
+        } else {
+            noct_core::mail::send_outgoing(&worker_input, &worker_account, &password)
+        }
     })
     .await
     .map_err(err)?
@@ -480,6 +535,35 @@ async fn suggest_people(
         .map_err(err)
 }
 
+
+#[tauri::command]
+async fn gmail_auth(state: State<'_, AppState>) -> Result<Account, String> {
+    let tokens = tauri::async_runtime::spawn_blocking(gmail::authorize)
+        .await
+        .map_err(err)?
+        .map_err(err)?;
+
+    let store = state.store.clone();
+    let name = if tokens.name.trim().is_empty() {
+        tokens.email.split('@').next().unwrap_or("Gmail").to_string()
+    } else {
+        tokens.name.clone()
+    };
+    let account = store
+        .add_oauth_account(&name, &tokens.email)
+        .map_err(err)?;
+    remember_password(&tokens.email, &serde_json::to_string(&tokens).map_err(err)?)?;
+
+    let worker_store = store.clone();
+    let worker_account = account.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        gmail::sync_account(&worker_store, &worker_account)
+    })
+    .await;
+
+    Ok(account)
+}
+
 /// Kept for the composer milestone: this is where a real SMTP submission will
 /// live. For now it only validates and echoes the draft back.
 #[tauri::command]
@@ -512,6 +596,14 @@ fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
                 }
             };
 
+            if account.provider == "gmail" {
+                std::thread::sleep(std::time::Duration::from_secs(90));
+                if gmail::sync_account(&store, &account).is_ok() {
+                    let _ = app.emit("mail:changed", account.id.clone());
+                }
+                continue;
+            }
+
             // Catch up after a restart or a dropped connection: IDLE only
             // reports changes that happen while we are listening.
             let now_ms = std::time::SystemTime::now()
@@ -524,8 +616,15 @@ fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
                 .flatten()
                 .map(|current| now_ms - current.last_sync_at > 20_000)
                 .unwrap_or(true);
-            if stale && noct_core::mail::sync_account(&store, &account, &password).is_ok() {
-                let _ = app.emit("mail:changed", account.id.clone());
+            if stale {
+                let caught_up = if account.provider == "gmail" {
+                    gmail::sync_account(&store, &account).is_ok()
+                } else {
+                    noct_core::mail::sync_account(&store, &account, &password).is_ok()
+                };
+                if caught_up {
+                    let _ = app.emit("mail:changed", account.id.clone());
+                }
             }
 
             if noct_core::mail::wait_for_change(&account, &password).is_ok() {
@@ -574,6 +673,7 @@ pub fn run() {
             add_account,
             remove_account,
             suggest_people,
+            gmail_auth,
             sync_all,
             sync_account,
             send_message,
