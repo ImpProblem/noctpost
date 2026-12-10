@@ -18,17 +18,17 @@
   --text-3: #6a7280;
   --text-4: #59616d;
 
-  /* Accent */
-  --accent: #f3a648;
-  --accent-strong: #ffb75f;
-  --accent-soft: rgba(243, 166, 72, 0.13);
-  --accent-line: rgba(243, 166, 72, 0.28);
+  /* Accent — taken from the logo (violet), not gold. */
+  --accent: #a78bfa;
+  --accent-strong: #c4b5fd;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+  --accent-line: rgba(167, 139, 250, 0.34);
   --danger: #ff6b6b;
 
   /* States */
   --hover: rgba(255, 255, 255, 0.04);
   --active: rgba(255, 255, 255, 0.07);
-  --focus-ring: rgba(243, 166, 72, 0.45);
+  --focus-ring: rgba(167, 139, 250, 0.45);
 
   --radius-sm: 6px;
   --radius: 9px;

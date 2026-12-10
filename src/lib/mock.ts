@@ -312,7 +312,7 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
         name: input.name,
         provider: "imap",
         email: input.email,
-        color: "#f3a648",
+        color: "#f472b6",
         username: input.username || input.email,
         imapHost: input.imapHost,
         imapPort: input.imapPort,

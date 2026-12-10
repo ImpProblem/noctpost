@@ -11,7 +11,7 @@ use crate::seed;
 const DEMO_ACCOUNT_IDS: [&str; 2] = ["acc-studio", "acc-personal"];
 
 const ACCOUNT_COLORS: [&str; 8] = [
-    "#8b7cf6", "#2dd4bf", "#f3a648", "#60a5fa", "#f472b6", "#a3e635", "#fb923c", "#38bdf8",
+    "#8b7cf6", "#2dd4bf", "#f472b6", "#60a5fa", "#f472b6", "#a3e635", "#fb923c", "#38bdf8",
 ];
 
 const SCHEMA: &str = r#"
