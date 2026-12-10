@@ -230,10 +230,8 @@ export const useMail = create<MailState>((set, get) => {
         accountViews: boot.accountViews,
       });
       const threads = await loadThreads();
-      const savedDraft = loadDraft();
       set({
         ready: true,
-        ...(savedDraft ? { composer: savedDraft } : {}),
         sidebarCollapsed: (() => {
           try {
             return localStorage.getItem("noct.sidebar") === "collapsed";
@@ -347,6 +345,17 @@ export const useMail = create<MailState>((set, get) => {
 
     openComposer: (mode, threadId) => {
       const state = get();
+
+      // A draft left open when the app quit is restored on the next "new
+      // message", not by popping a composer over the inbox on launch.
+      if (mode === "new" && !threadId) {
+        const saved = loadDraft();
+        if (saved) {
+          set({ composer: { ...saved, sending: false } });
+          get().pushToast("Восстановлен черновик");
+          return;
+        }
+      }
       const thread = threadId
         ? state.threads.find((t) => t.id === threadId)
         : undefined;

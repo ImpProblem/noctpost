@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { APP_VERSION } from "../lib/app-info";
 import { useMail } from "../state/store";
 import { Icon } from "./Icon";
 
@@ -122,7 +123,7 @@ export function SettingsDialog() {
           <div className="settings-section">
             <div className="settings-label">О сборке</div>
             <div className="settings-about">
-              noctpost 0.1.0 · Tauri 2 · Rust · React
+              noctpost {APP_VERSION} · Tauri 2 · Rust · React
               <br />
               Секреты: dev — локальный vault, release — системный Keychain.
             </div>

@@ -1,4 +1,5 @@
 import { useMail } from "../state/store";
+import { APP_VERSION } from "../lib/app-info";
 import { Icon, LogoMark } from "./Icon";
 
 export function Rail() {
@@ -38,7 +39,7 @@ export function Rail() {
       <button className="rail-btn" title="Настройки" onClick={openSettings}>
         <Icon name="settings" size={18} />
       </button>
-      <div className="rail-logo" title="noctpost">
+      <div className="rail-logo" title={`noctpost ${APP_VERSION}`}>
         <LogoMark size={22} />
       </div>
     </nav>
