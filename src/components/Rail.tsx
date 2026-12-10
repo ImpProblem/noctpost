@@ -6,7 +6,8 @@ export function Rail() {
     s.folders.filter((f) => f.kind === "inbox").reduce((sum, f) => sum + f.unread, 0),
   );
   const pushToast = useMail((s) => s.pushToast);
-  const setPaletteOpen = useMail((s) => s.setPaletteOpen);
+  const sync = useMail((s) => s.sync);
+  const syncing = useMail((s) => s.syncing);
 
   const soon = (label: string) => () => pushToast(`${label} — в следующей сборке`);
 
@@ -24,10 +25,17 @@ export function Rail() {
 
       <button
         className="rail-btn"
-        title="Команды (⌘K)"
-        onClick={() => setPaletteOpen(true)}
+        title={syncing ? "Синхронизация…" : "Синхронизировано · проверить почту"}
+        onClick={() => void sync()}
+        disabled={syncing}
       >
-        <Icon name="keyboard" size={18} />
+        {syncing ? (
+          <span className="spin">
+            <Icon name="refresh" size={16} />
+          </span>
+        ) : (
+          <span className="sync-dot" />
+        )}
       </button>
       <div className="rail-sep" />
       <button className="rail-btn" title="Настройки" onClick={soon("Настройки")}>

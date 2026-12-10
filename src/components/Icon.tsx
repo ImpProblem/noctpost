@@ -100,12 +100,6 @@ const ICONS: Record<string, ReactNode> = {
       <circle cx="12" cy="16.5" r="0.8" fill="currentColor" stroke="none" />
     </>
   ),
-  keyboard: (
-    <>
-      <rect x="2" y="6" width="20" height="12" rx="2" />
-      <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h12" />
-    </>
-  ),
   refresh: (
     <>
       <path d="M21 12a9 9 0 1 1-2.64-6.36" />

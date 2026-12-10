@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMail } from "../state/store";
-import { Icon, type IconName } from "./Icon";
+import { Icon, LogoMark, type IconName } from "./Icon";
 
 const GLOBAL_VIEWS: Array<{ view: string; label: string; icon: IconName }> = [
   { view: "unified", label: "Единый инбокс", icon: "inbox" },
@@ -32,6 +32,7 @@ export function Sidebar() {
   const accountId = useMail((s) => s.accountId);
   const setView = useMail((s) => s.setView);
   const setAddOpen = useMail((s) => s.setAddOpen);
+  const setPaletteOpen = useMail((s) => s.setPaletteOpen);
 
   /** Accounts start collapsed; the chevron reveals their folders. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -66,6 +67,14 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
+      <div className="side-search-row">
+        <button className="side-search" onClick={() => setPaletteOpen(true)} title="Поиск и команды (⌘K)">
+          <Icon name="search" size={14} />
+          <span>Поиск</span>
+          <kbd>⌘K</kbd>
+        </button>
+      </div>
+
       <div className="side-scroll">
         <div className="side-section">
           <div className="side-label">
@@ -177,6 +186,11 @@ export function Sidebar() {
           <Icon name="plus" size={14} />
           Добавить аккаунт
         </button>
+        <div className="side-brand">
+          <LogoMark size={18} />
+          <span>noctpost</span>
+          <span className="side-brand-beta">beta</span>
+        </div>
       </div>
     </aside>
   );

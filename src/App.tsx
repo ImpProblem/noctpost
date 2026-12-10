@@ -9,7 +9,6 @@ import { Sidebar } from "./components/Sidebar";
 import { SnoozeDialog } from "./components/SnoozeDialog";
 import { StatusBar } from "./components/StatusBar";
 import { ThreadList } from "./components/ThreadList";
-import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { useHotkeys } from "./hooks/useHotkeys";
 import { useMail } from "./state/store";
@@ -49,7 +48,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <TitleBar />
+      <div className="window-drag" aria-hidden="true" />
       <div className="workspace">
         <Rail />
         <Sidebar />

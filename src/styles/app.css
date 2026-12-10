@@ -56,33 +56,28 @@ kbd {
 /* ------------------------------------------------------------- app shell */
 
 .app-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
   min-height: 0;
 }
 
-.titlebar {
-  height: var(--titlebar-h);
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0 14px 0 16px;
-  background: linear-gradient(180deg, #0c0f13, var(--app));
-  border-bottom: 1px solid var(--border);
+/* The window has no title bar: a transparent strip keeps drag and the
+   macOS traffic lights sit above the rail and the sidebar. */
+.window-drag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--rail-w) + var(--sidebar-w));
+  height: 40px;
+  z-index: 30;
+  display: none;
   -webkit-app-region: drag;
 }
 
-html.platform-mac .titlebar {
-  padding-left: 92px;
-}
-
-.titlebar-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 150px;
+html.platform-mac .window-drag {
+  display: block;
 }
 
 .logo-mark {
@@ -94,89 +89,12 @@ html.platform-mac .titlebar {
   -webkit-user-drag: none;
 }
 
-.brand-name {
-  font-size: 13px;
-  font-weight: 620;
-  letter-spacing: -0.01em;
-  color: var(--text);
-}
-
-.brand-sub {
-  font-size: 11px;
-  color: var(--text-3);
-  margin-left: 2px;
-}
-
-.titlebar-search {
-  -webkit-app-region: no-drag;
-  flex: 0 1 420px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.025);
-  color: var(--text-3);
-  font-size: 12.5px;
-  transition: border-color 120ms ease, background 120ms ease;
-}
-
-.titlebar-search:hover {
-  border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.045);
-  color: var(--text-2);
-}
-
-.titlebar-search .grow {
-  flex: 1;
-  text-align: left;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.titlebar-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  -webkit-app-region: no-drag;
-}
-
-.sync-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
-
 .sync-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: #38c172;
   box-shadow: 0 0 0 3px rgba(56, 193, 114, 0.12);
-}
-
-.account-dots {
-  display: flex;
-  align-items: center;
-}
-
-.account-dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 2px solid var(--app);
-  display: grid;
-  place-items: center;
-  font-size: 9px;
-  font-weight: 700;
-  color: #10131a;
-  margin-left: -5px;
 }
 
 /* -------------------------------------------------------------- workspace */
@@ -197,6 +115,11 @@ html.platform-mac .titlebar {
   padding: 10px 0 8px;
   background: var(--app);
   border-right: 1px solid var(--border);
+}
+
+/* Traffic lights live above the rail on macOS. */
+html.platform-mac .rail {
+  padding-top: 46px;
 }
 
 .rail-btn {
@@ -257,6 +180,41 @@ html.platform-mac .titlebar {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+html.platform-mac .sidebar {
+  padding-top: 44px;
+}
+
+.side-search-row {
+  flex: none;
+  padding: 2px 10px 8px;
+}
+
+.side-search {
+  width: 100%;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text-3);
+  font-size: 12.5px;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.side-search:hover {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-2);
+}
+
+.side-search span {
+  flex: 1;
+  text-align: left;
 }
 
 .side-scroll {
@@ -445,6 +403,22 @@ html.platform-mac .titlebar {
 .side-footer {
   padding: 8px;
   border-top: 1px solid var(--border);
+}
+
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 4px 2px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.side-brand-beta {
+  color: var(--text-4);
+  font-weight: 500;
 }
 
 /* ------------------------------------------------------------- list pane */
