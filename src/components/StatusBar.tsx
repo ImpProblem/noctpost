@@ -40,6 +40,9 @@ export function StatusBar() {
           <kbd>U</kbd> прочитано
         </span>
         <span>
+          <kbd>⌘Z</kbd> отменить
+        </span>
+        <span>
           <kbd>⌘K</kbd> команды
         </span>
       </div>

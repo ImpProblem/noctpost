@@ -319,6 +319,14 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       for (const id of a.threadIds as string[]) moveThread(id, a.targetKind as string);
       result = null;
       break;
+    case "restore_threads": {
+      for (const id of a.threadIds as string[]) {
+        const current = threadOverrides.get(id) ?? {};
+        threadOverrides.set(id, { ...current, archived: false, trashed: false });
+      }
+      result = null;
+      break;
+    }
     case "snooze_threads":
       for (const id of a.threadIds as string[]) snoozeMap.set(id, a.until as number);
       result = null;

@@ -1219,6 +1219,20 @@ impl Store {
         Ok(())
     }
 
+    /// Clears archive/trash flags, returning threads to the inbox view.
+    pub fn restore_threads(&self, thread_ids: &[String]) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        for id in thread_ids {
+            tx.execute(
+                "UPDATE threads SET archived = 0, trashed = 0 WHERE id = ?1",
+                params![id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_thread_starred(&self, thread_id: &str, starred: bool) -> Result<()> {
         let conn = self.lock();
         conn.execute(

@@ -116,6 +116,7 @@ interface MailState {
   bulk: (action: BulkAction) => Promise<void>;
   openThread: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
+  undoLast: () => Promise<void>;
   toggleStar: (id: string) => Promise<void>;
   archive: (id: string) => Promise<void>;
   step: (delta: number) => void;
@@ -127,6 +128,21 @@ interface MailState {
 let toastSeq = 0;
 
 const DRAFT_KEY = "noct.draft";
+const UNDO_TTL_MS = 5000;
+
+type UndoKind = "archive" | "trash" | "read" | "star";
+
+interface UndoEntry {
+  id: number;
+  kind: UndoKind;
+  threadIds: string[];
+  /// For read/star: previous per-thread value (wasUnread / wasStarred).
+  previous: Record<string, boolean>;
+  expiresAt: number;
+}
+
+let undoStack: UndoEntry[] = [];
+let undoSeq = 0;
 
 function persistDraft(draft: ComposerDraft | null) {
   try {
@@ -187,6 +203,55 @@ export const useMail = create<MailState>((set, get) => {
     const threads = await api.listThreads(currentFilter());
     set({ threads, ...pruneSelection(threads) });
     return threads;
+  };
+
+  const pushUndo = (
+    kind: UndoKind,
+    threadIds: string[],
+    previous: Record<string, boolean> = {},
+  ): UndoEntry => {
+    const now = Date.now();
+    undoStack = undoStack.filter((entry) => entry.expiresAt > now);
+    const entry: UndoEntry = {
+      id: ++undoSeq,
+      kind,
+      threadIds,
+      previous,
+      expiresAt: now + UNDO_TTL_MS,
+    };
+    undoStack.push(entry);
+    return entry;
+  };
+
+  const undoEntry = async (entry: UndoEntry) => {
+    if (Date.now() > entry.expiresAt) {
+      get().pushToast("Время отмены истекло");
+      return;
+    }
+    undoStack = undoStack.filter((item) => item.id !== entry.id);
+
+    try {
+      if (entry.kind === "archive" || entry.kind === "trash") {
+        await api.restoreThreads(entry.threadIds);
+      } else if (entry.kind === "read") {
+        const groups = new Map<boolean, string[]>();
+        for (const [id, wasUnread] of Object.entries(entry.previous)) {
+          const read = !wasUnread;
+          groups.set(read, [...(groups.get(read) ?? []), id]);
+        }
+        for (const [read, ids] of groups) await api.setThreadsRead(ids, read);
+      } else {
+        const groups = new Map<boolean, string[]>();
+        for (const [id, value] of Object.entries(entry.previous)) {
+          groups.set(value, [...(groups.get(value) ?? []), id]);
+        }
+        for (const [value, ids] of groups) await api.starThreads(ids, value);
+      }
+      await get().reload();
+      get().pushToast("Действие отменено");
+    } catch (error) {
+      get().pushToast(`Не удалось отменить: ${String(error)}`);
+    }
   };
 
   const selectSingle = async (id: string) => {
@@ -709,14 +774,29 @@ export const useMail = create<MailState>((set, get) => {
       if (ids.length === 0) return;
 
       const count = ids.length;
+      const threads = get().threads;
+      let undo: UndoEntry | null = null;
+
       if (action === "read" || action === "unread") {
+        const previous: Record<string, boolean> = {};
+        for (const id of ids) {
+          previous[id] = threads.find((t) => t.id === id)?.unread ?? false;
+        }
         await api.setThreadsRead(ids, action === "read");
+        undo = pushUndo("read", ids, previous);
       } else if (action === "star") {
+        const previous: Record<string, boolean> = {};
+        for (const id of ids) {
+          previous[id] = threads.find((t) => t.id === id)?.starred ?? false;
+        }
         await api.starThreads(ids, true);
+        undo = pushUndo("star", ids, previous);
       } else if (action === "archive") {
         await api.moveThreads(ids, "archive");
+        undo = pushUndo("archive", ids);
       } else if (action === "trash") {
         await api.moveThreads(ids, "trash");
+        undo = pushUndo("trash", ids);
       }
 
       set({
@@ -734,7 +814,25 @@ export const useMail = create<MailState>((set, get) => {
         archive: "в архиве",
         trash: "в корзине",
       };
-      get().pushToast(`${count} ${lettersWord(count)} ${labels[action]}`);
+      const entry = undo;
+      get().pushToastAction(
+        `${count} ${lettersWord(count)} ${labels[action]}`,
+        "Отменить",
+        () => {
+          if (entry) void undoEntry(entry);
+        },
+      );
+    },
+
+    undoLast: async () => {
+      const now = Date.now();
+      undoStack = undoStack.filter((entry) => entry.expiresAt > now);
+      const entry = undoStack[undoStack.length - 1];
+      if (!entry) {
+        get().pushToast("Нечего отменять");
+        return;
+      }
+      await undoEntry(entry);
     },
 
     openThread: async (id) => {
@@ -762,10 +860,17 @@ export const useMail = create<MailState>((set, get) => {
       }));
       const boot = await api.bootstrap();
       set({ folders: boot.folders, accounts: boot.accounts });
-      get().pushToast(read ? "Помечено прочитанным" : "Помечено непрочитанным");
+      const undo = pushUndo("read", [id], { [id]: thread.unread });
+      get().pushToastAction(
+        read ? "Помечено прочитанным" : "Помечено непрочитанным",
+        "Отменить",
+        () => void undoEntry(undo),
+      );
     },
 
     toggleStar: async (id) => {
+      const thread = get().threads.find((t) => t.id === id);
+      const previousStarred = thread?.starred ?? false;
       const starred = await api.toggleStar(id);
       set((s) => ({
         threads: s.threads.map((t) => (t.id === id ? { ...t, starred } : t)),
@@ -774,7 +879,12 @@ export const useMail = create<MailState>((set, get) => {
             ? { ...s.detail, thread: { ...s.detail.thread, starred } }
             : s.detail,
       }));
-      get().pushToast(starred ? "В избранном" : "Убрано из избранного");
+      const undo = pushUndo("star", [id], { [id]: previousStarred });
+      get().pushToastAction(
+        starred ? "В избранном" : "Убрано из избранного",
+        "Отменить",
+        () => void undoEntry(undo),
+      );
       if (get().view === "starred") await loadThreads();
     },
 
@@ -786,7 +896,8 @@ export const useMail = create<MailState>((set, get) => {
       set({ selection: [], selectionAnchor: null });
       await get().reload();
       if (get().selectedId === id) await get().select(neighbour?.id ?? null);
-      get().pushToast("В архиве");
+      const undo = pushUndo("archive", [id]);
+      get().pushToastAction("В архиве", "Отменить", () => void undoEntry(undo));
     },
 
     step: (delta) => {

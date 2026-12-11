@@ -40,6 +40,7 @@ export const api = {
     call<null>("move_thread", { threadId, targetKind }),
   moveThreads: (threadIds: string[], targetKind: string) =>
     call<null>("move_threads", { threadIds, targetKind }),
+  restoreThreads: (threadIds: string[]) => call<null>("restore_threads", { threadIds }),
   snoozeThreads: (threadIds: string[], until: number) =>
     call<null>("snooze_threads", { threadIds, until }),
   unsnoozeThreads: (threadIds: string[]) => call<null>("unsnooze_threads", { threadIds }),

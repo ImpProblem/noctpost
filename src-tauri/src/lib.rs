@@ -564,6 +564,27 @@ async fn gmail_auth(state: State<'_, AppState>) -> Result<Account, String> {
     Ok(account)
 }
 
+
+#[tauri::command]
+async fn restore_threads(
+    state: State<'_, AppState>,
+    thread_ids: Vec<String>,
+) -> Result<(), String> {
+    state
+        .store
+        .restore_threads(&thread_ids)
+        .map_err(err)?;
+
+    let store = state.store.clone();
+    let ids = thread_ids.clone();
+    std::thread::spawn(move || {
+        if let Ok(Some(account)) = gmail_account_for(&store, &ids) {
+            let _ = gmail::restore(&store, &account, &ids);
+        }
+    });
+    Ok(())
+}
+
 /// Kept for the composer milestone: this is where a real SMTP submission will
 /// live. For now it only validates and echoes the draft back.
 #[tauri::command]
@@ -681,6 +702,7 @@ pub fn run() {
             remove_account,
             suggest_people,
             gmail_auth,
+            restore_threads,
             sync_all,
             sync_account,
             send_message,

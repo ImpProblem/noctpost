@@ -29,6 +29,11 @@ export function useHotkeys() {
         return;
       }
       if (typing || state.paletteOpen || state.snoozeOpen || state.composer) return;
+      if (meta && code === "KeyZ") {
+        event.preventDefault();
+        void state.undoLast();
+        return;
+      }
       if (meta) {
         const digit = /^Digit([1-7])$/.exec(code);
         if (digit) {

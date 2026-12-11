@@ -824,3 +824,11 @@ pub fn untrash(store: &Store, account: &Account, thread_ids: &[String]) -> Resul
     let ids = remote_ids(store, &account.id, thread_ids)?;
     untrash_messages(&mut tokens, &ids)
 }
+
+/// Undo for Gmail: untrash and put the conversation back into the inbox.
+pub fn restore(store: &Store, account: &Account, thread_ids: &[String]) -> Result<()> {
+    let mut tokens = valid_tokens(account)?;
+    let ids = remote_ids(store, &account.id, thread_ids)?;
+    untrash_messages(&mut tokens, &ids)?;
+    batch_labels(&mut tokens, &ids, &["INBOX"], &[])
+}
