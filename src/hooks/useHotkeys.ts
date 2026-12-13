@@ -28,7 +28,7 @@ export function useHotkeys() {
         void state.sync();
         return;
       }
-      if (typing || state.paletteOpen || state.snoozeOpen || state.composer) return;
+      if (typing || state.paletteOpen || state.snoozeOpen || (state.composer && !state.composerMinimized)) return;
       // An open context menu owns the next key, Escape included.
       if (state.contextMenu) return;
       if (meta) {
@@ -42,6 +42,16 @@ export function useHotkeys() {
       }
       // Mail shortcuts must not touch hidden mail while contacts are open.
       if (state.workspaceTab !== "mail") return;
+      if (meta && code === "KeyT") {
+        event.preventDefault();
+        void state.openTab();
+        return;
+      }
+      if (meta && code === "KeyW") {
+        event.preventDefault();
+        void state.closeTab();
+        return;
+      }
       if (meta && code === "KeyZ") {
         event.preventDefault();
         void state.undoLast();

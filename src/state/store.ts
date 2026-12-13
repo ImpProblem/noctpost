@@ -68,6 +68,11 @@ interface MailState {
   selectedId: string | null;
   detail: ThreadDetail | null;
   detailLoading: boolean;
+  /** Threads open as reader tabs, in strip order. */
+  openTabs: string[];
+  tabTitles: Record<string, string>;
+  /** Rows currently playing the archive slide-out. */
+  archivingIds: string[];
   /** Multi-selection in list order, independent from the open thread. */
   selection: string[];
   /** Where a Shift-range starts. */
@@ -92,6 +97,8 @@ interface MailState {
   toggleRule: (id: string, enabled: boolean) => Promise<void>;
   removeRule: (id: string) => Promise<void>;
   composer: ComposerDraft | null;
+  composerMinimized: boolean;
+  setComposerMinimized: (minimized: boolean) => void;
   openComposer: (
     mode: ComposeMode,
     threadId?: string,
@@ -144,6 +151,8 @@ interface MailState {
   setFilters: (patch: Partial<Pick<MailState, "unreadOnly" | "starredOnly">>) => Promise<void>;
   setHideArchived: (hide: boolean) => Promise<void>;
   select: (id: string | null) => Promise<void>;
+  openTab: (id?: string) => Promise<void>;
+  closeTab: (id?: string) => Promise<void>;
   clickThread: (id: string, mode: "single" | "toggle" | "range") => Promise<void>;
   selectAll: () => void;
   clearSelection: () => void;
@@ -240,6 +249,13 @@ function syncErrorText(error: string): string {
     return "нет пароля в Keychain";
   }
   return error;
+}
+
+function archiveDelay(): number {
+  return typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ? 0
+    : 180;
 }
 
 export const useMail = create<MailState>((set, get) => {
@@ -339,6 +355,9 @@ export const useMail = create<MailState>((set, get) => {
     selectedId: null,
     detail: null,
     detailLoading: false,
+    openTabs: [],
+    tabTitles: {},
+    archivingIds: [],
     selection: [],
     selectionAnchor: null,
     paletteOpen: false,
@@ -352,6 +371,7 @@ export const useMail = create<MailState>((set, get) => {
     rules: [],
     rulesOpen: false,
     composer: null,
+    composerMinimized: false,
     sidebarCollapsed: false,
     workspaceTab: "mail",
     contacts: [],
@@ -468,7 +488,12 @@ export const useMail = create<MailState>((set, get) => {
       await api.moveThread(id, "trash");
       set({ selection: [], selectionAnchor: null });
       await get().reload();
-      if (get().selectedId === id) await get().select(neighbour?.id ?? null);
+      if (get().openTabs.includes(id)) {
+        await get().closeTab(id);
+        if (!get().selectedId) await get().select(neighbour?.id ?? null);
+      } else if (get().selectedId === id) {
+        await get().select(neighbour?.id ?? null);
+      }
       const undo = pushUndo("trash", [id]);
       get().pushToastAction("В корзине", "Отменить", () => void undoEntry(undo));
     },
@@ -752,8 +777,10 @@ export const useMail = create<MailState>((set, get) => {
       // Cancel a reply whose thread is still loading.
       composeSeq += 1;
       persistDraft(null);
-      set({ composer: null });
+      set({ composer: null, composerMinimized: false });
     },
+
+    setComposerMinimized: (minimized) => set({ composerMinimized: minimized }),
 
     sendComposer: async () => {
       const draft = get().composer;
@@ -767,7 +794,7 @@ export const useMail = create<MailState>((set, get) => {
 
       const snapshot: ComposerDraft = { ...draft, sending: false };
       persistDraft(null);
-      set({ composer: null });
+      set({ composer: null, composerMinimized: false });
 
       const deliver = async () => {
         try {
@@ -894,10 +921,37 @@ export const useMail = create<MailState>((set, get) => {
         set({ selectedId: null, detail: null });
         return;
       }
-      set({ selectedId: id, detailLoading: true });
+      const state = get();
+      let tabs = state.openTabs;
+      if (!tabs.includes(id)) {
+        // Clicking a thread either fills the active tab or, with no active
+        // tab, opens the first one. ⌘T is the explicit "new tab" path.
+        if (state.selectedId && tabs.includes(state.selectedId)) {
+          tabs = tabs.map((tab) => (tab === state.selectedId ? id : tab));
+        } else {
+          tabs = [...tabs, id];
+        }
+      }
+      const title =
+        state.threads.find((thread) => thread.id === id)?.subject ??
+        (state.detail?.thread.id === id ? state.detail.thread.subject : undefined) ??
+        state.tabTitles[id] ??
+        "Письмо";
+      set({
+        openTabs: tabs,
+        tabTitles: { ...state.tabTitles, [id]: title },
+        selectedId: id,
+        detailLoading: true,
+      });
       const detail = await api.getThread(id);
       if (get().selectedId !== id) return;
-      set({ detail, detailLoading: false });
+      set({
+        detail,
+        detailLoading: false,
+        tabTitles: detail
+          ? { ...get().tabTitles, [id]: detail.thread.subject || "Письмо" }
+          : get().tabTitles,
+      });
 
       if (detail?.thread.unread) {
         await api.setThreadRead(id, true);
@@ -919,6 +973,57 @@ export const useMail = create<MailState>((set, get) => {
           accountViews: boot.accountViews,
         });
       }
+    },
+
+    openTab: async (id) => {
+      const state = get();
+      let target = id ?? state.selectedId ?? state.threads[0]?.id;
+      // Pressing ⌘T while the current mail is already open should still give
+      // a new tab: take the next thread that isn't in the strip yet.
+      if (!id && target && state.openTabs.includes(target)) {
+        target = state.threads.find((thread) => !state.openTabs.includes(thread.id))?.id ?? target;
+      }
+      if (!target) return;
+      if (state.openTabs.includes(target)) {
+        await state.select(target);
+        return;
+      }
+      const title =
+        state.threads.find((thread) => thread.id === target)?.subject ??
+        state.tabTitles[target] ??
+        "Письмо";
+      set({
+        workspaceTab: "mail",
+        openTabs: [...state.openTabs, target],
+        tabTitles: { ...state.tabTitles, [target]: title },
+      });
+      await get().select(target);
+    },
+
+    closeTab: async (id) => {
+      const state = get();
+      const target = id ?? state.selectedId;
+      if (!target) return;
+      const index = state.openTabs.indexOf(target);
+      if (index < 0) return;
+
+      const titles = { ...state.tabTitles };
+      delete titles[target];
+      const tabs = state.openTabs.filter((tab) => tab !== target);
+
+      if (state.selectedId !== target) {
+        set({ openTabs: tabs, tabTitles: titles });
+        return;
+      }
+
+      const neighbour = state.openTabs[index + 1] ?? state.openTabs[index - 1] ?? null;
+      set({
+        openTabs: tabs,
+        tabTitles: titles,
+        selectedId: null,
+        detail: null,
+      });
+      if (neighbour) await get().select(neighbour);
     },
 
     clickThread: async (id, mode) => {
@@ -1007,20 +1112,46 @@ export const useMail = create<MailState>((set, get) => {
         await api.starThreads(ids, true);
         undo = pushUndo("star", ids, previous);
       } else if (action === "archive") {
-        await api.moveThreads(ids, "archive");
+        set({ archivingIds: ids });
+        await new Promise((resolve) => window.setTimeout(resolve, archiveDelay()));
+        try {
+          await api.moveThreads(ids, "archive");
+        } finally {
+          set({ archivingIds: [] });
+        }
         undo = pushUndo("archive", ids);
       } else if (action === "trash") {
         await api.moveThreads(ids, "trash");
         undo = pushUndo("trash", ids);
       }
 
+      const active = get().selectedId;
+      const removesTabs = action === "archive" || action === "trash";
+      let remainingTabs = get().openTabs;
+      let titles = get().tabTitles;
+      if (removesTabs) {
+        remainingTabs = get().openTabs.filter((id) => !ids.includes(id));
+        titles = { ...get().tabTitles };
+        for (const id of ids) delete titles[id];
+      }
+      const activeRemoved = Boolean(active && removesTabs && ids.includes(active));
+
       set({
         selection: [],
         selectionAnchor: null,
-        selectedId: null,
-        detail: null,
+        ...(removesTabs ? { openTabs: remainingTabs, tabTitles: titles } : {}),
+        ...(activeRemoved ? { selectedId: null, detail: null } : {}),
       });
       await get().reload();
+
+      if (activeRemoved) {
+        const next =
+          remainingTabs[0] ??
+          get()
+            .threads.find((thread) => !ids.includes(thread.id))?.id ??
+          null;
+        await get().select(next);
+      }
 
       const labels: Record<BulkAction, string> = {
         read: "прочитано",
@@ -1108,10 +1239,21 @@ export const useMail = create<MailState>((set, get) => {
       const threads = get().threads;
       const index = threads.findIndex((t) => t.id === id);
       const neighbour = threads[index + 1] ?? threads[index - 1] ?? null;
-      await api.moveThread(id, "archive");
+      set({ archivingIds: [id] });
+      await new Promise((resolve) => window.setTimeout(resolve, archiveDelay()));
+      try {
+        await api.moveThread(id, "archive");
+      } finally {
+        set({ archivingIds: [] });
+      }
       set({ selection: [], selectionAnchor: null });
       await get().reload();
-      if (get().selectedId === id) await get().select(neighbour?.id ?? null);
+      if (get().openTabs.includes(id)) {
+        await get().closeTab(id);
+        if (!get().selectedId) await get().select(neighbour?.id ?? null);
+      } else if (get().selectedId === id) {
+        await get().select(neighbour?.id ?? null);
+      }
       const undo = pushUndo("archive", [id]);
       get().pushToastAction("В архиве", "Отменить", () => void undoEntry(undo));
     },

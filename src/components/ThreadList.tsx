@@ -32,10 +32,12 @@ function ThreadRow({
   thread,
   account,
   showAccount,
+  archiving,
 }: {
   thread: ThreadSummary;
   account?: Account;
   showAccount: boolean;
+  archiving: boolean;
 }) {
   const selectedId = useMail((s) => s.selectedId);
   const selection = useMail((s) => s.selection);
@@ -99,7 +101,7 @@ function ThreadRow({
       onContextMenu={openMenu}
       className={`thread-row${thread.unread ? " unread" : ""}${active ? " active" : ""}${
         selected ? " selected" : ""
-      }`}
+      }${archiving ? " archiving" : ""}`}
       onClick={(event) =>
         void clickThread(
           thread.id,
@@ -220,6 +222,7 @@ export function ThreadList() {
   const selection = useMail((s) => s.selection);
   const bulk = useMail((s) => s.bulk);
   const clearSelection = useMail((s) => s.clearSelection);
+  const archivingIds = useMail((s) => s.archivingIds);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const unreadCount = useMemo(() => threads.filter((t) => t.unread).length, [threads]);
@@ -365,6 +368,7 @@ export function ThreadList() {
                     thread={thread}
                     account={accounts.find((a) => a.id === thread.accountId)}
                     showAccount={showAccount}
+                    archiving={archivingIds.includes(thread.id)}
                   />
                 </div>
               );

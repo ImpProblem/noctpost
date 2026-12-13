@@ -25,10 +25,13 @@ export function Composer() {
   const open = draft !== null;
   const [suggestions, setSuggestions] = useState<PersonSuggestion[]>([]);
   const [showBcc, setShowBcc] = useState(false);
+  const minimized = useMail((s) => s.composerMinimized);
+  const setMinimized = useMail((s) => s.setComposerMinimized);
 
   useEffect(() => {
     if (!open) return;
     setShowBcc(false);
+    setMinimized(false);
     void api
       .suggestPeople("", 100)
       .then(setSuggestions)
@@ -36,7 +39,7 @@ export function Composer() {
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || minimized) return;
     const id = window.setTimeout(() => {
       if (toRef.current && !toRef.current.value) toRef.current.focus();
       else bodyRef.current?.focus();
@@ -57,9 +60,69 @@ export function Composer() {
       window.clearTimeout(id);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, close, send]);
+  }, [open, minimized, close, send]);
 
   if (!draft) return null;
+
+  if (minimized) {
+    return (
+      <div
+        className="composer-mini"
+        role="button"
+        tabIndex={0}
+        data-tip="Развернуть письмо"
+        onClick={() => setMinimized(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setMinimized(false);
+          }
+        }}
+      >
+        <span className="composer-mini-icon">
+          <Icon name="send" size={14} />
+        </span>
+        <span className="composer-mini-text">
+          <span className="composer-mini-title">
+            {draft.subject.trim() || TITLES[draft.mode]}
+          </span>
+          <span className="composer-mini-sub">{draft.to.trim() || "Без получателя"}</span>
+        </span>
+        <span className="composer-mini-actions">
+          <button
+            className="icon-btn"
+            data-tip="Отправить (⌘⏎)"
+            onClick={(event) => {
+              event.stopPropagation();
+              void send();
+            }}
+          >
+            <Icon name="send" size={14} />
+          </button>
+          <button
+            className="icon-btn"
+            data-tip="Развернуть"
+            onClick={(event) => {
+              event.stopPropagation();
+              setMinimized(false);
+            }}
+          >
+            <Icon name="panel" size={14} />
+          </button>
+          <button
+            className="icon-btn"
+            data-tip="Закрыть"
+            onClick={(event) => {
+              event.stopPropagation();
+              close();
+            }}
+          >
+            <Icon name="x" size={14} />
+          </button>
+        </span>
+      </div>
+    );
+  }
 
   const attach = async () => {
     if (!isTauri) {
@@ -88,6 +151,13 @@ export function Composer() {
             <Icon name="send" size={16} />
           </div>
           <div className="composer-title">{TITLES[draft.mode]}</div>
+          <button
+            className="icon-btn"
+            data-tip="Свернуть в окно"
+            onClick={() => setMinimized(true)}
+          >
+            <Icon name="chevron-down" size={14} />
+          </button>
           <button className="icon-btn" data-tip="Закрыть (Esc)" onClick={close}>
             <Icon name="x" size={14} />
           </button>

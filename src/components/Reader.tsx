@@ -25,6 +25,12 @@ export function Reader() {
   const openComposer = useMail((s) => s.openComposer);
   const openContextMenu = useMail((s) => s.openContextMenu);
   const trash = useMail((s) => s.trash);
+  const selectedId = useMail((s) => s.selectedId);
+  const openTabs = useMail((s) => s.openTabs);
+  const tabTitles = useMail((s) => s.tabTitles);
+  const openTab = useMail((s) => s.openTab);
+  const closeTab = useMail((s) => s.closeTab);
+  const select = useMail((s) => s.select);
 
   if (!detail) {
     return (
@@ -140,6 +146,50 @@ export function Reader() {
         </button>
         </div>
       </div>
+
+      {openTabs.length > 0 && (
+        <div className="reader-tabs" role="tablist" aria-label="Открытые письма">
+          {openTabs.map((id) => (
+            <div
+              key={id}
+              className={`reader-tab${selectedId === id ? " active" : ""}`}
+              role="tab"
+              aria-selected={selectedId === id}
+              tabIndex={0}
+              title={tabTitles[id] ?? "Письмо"}
+              onClick={() => void select(id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  void select(id);
+                }
+              }}
+            >
+              <span className="reader-tab-title">{tabTitles[id] ?? "Письмо"}</span>
+              <span
+                className="reader-tab-close"
+                role="button"
+                aria-label="Закрыть вкладку"
+                data-tip="Закрыть вкладку (⌘W)"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void closeTab(id);
+                }}
+              >
+                <Icon name="x" size={10} />
+              </span>
+            </div>
+          ))}
+          <button
+            className="reader-tab-new"
+            data-tip="Новая вкладка (⌘T)"
+            aria-label="Новая вкладка"
+            onClick={() => void openTab()}
+          >
+            <Icon name="plus" size={13} />
+          </button>
+        </div>
+      )}
 
       <div className="reader-scroll">
         <div className="reader-doc">
