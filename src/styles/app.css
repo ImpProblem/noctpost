@@ -1177,10 +1177,47 @@ html.platform-mac .sidebar.collapsed {
   width: var(--list-w);
   flex: none;
   background: var(--list);
-  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+
+/* Drag the divider to trade width between the list and the reader. */
+.pane-resizer {
+  width: 6px;
+  flex: none;
+  align-self: stretch;
+  position: relative;
+  z-index: 25;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.pane-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: var(--border);
+  transition: background 100ms ease, width 100ms ease;
+}
+
+.pane-resizer:hover::after,
+body.resizing .pane-resizer::after {
+  left: 2px;
+  width: 2px;
+  background: var(--accent);
+}
+
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.resizing iframe {
+  pointer-events: none;
 }
 
 .list-header {
@@ -1778,23 +1815,34 @@ html.platform-mac .sidebar.collapsed {
 }
 
 .reader-toolbar {
-  height: 52px;
+  min-height: 52px;
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  align-content: center;
   gap: 6px;
-  padding: 0 14px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--reader) 88%, transparent);
   backdrop-filter: blur(12px);
 }
 
-.reader-toolbar .spacer {
-  flex: 1;
+.reader-toolbar-main,
+.reader-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reader-toolbar-actions {
+  margin-left: auto;
 }
 
 .action {
   height: 30px;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1844,8 +1892,20 @@ html.platform-mac .sidebar.collapsed {
 .reader-doc {
   max-width: 820px;
   margin: 0 auto;
-  padding: 26px 36px 120px;
+  padding: 26px 36px 40px;
   min-width: 0;
+}
+
+.reader-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--reader) 90%, transparent);
+  backdrop-filter: blur(12px);
 }
 
 .reader-head {

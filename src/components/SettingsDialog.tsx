@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { APP_VERSION } from "../lib/app-info";
+import { isTauri } from "../lib/api";
 import { playNewMailSound } from "../lib/notify-sound";
 import { useMail } from "../state/store";
 import { Icon } from "./Icon";
@@ -25,6 +26,7 @@ export function SettingsDialog() {
   const close = useMail((s) => s.closeSettings);
   const accounts = useMail((s) => s.accounts);
   const removeAccount = useMail((s) => s.removeAccount);
+  const importDevSecrets = useMail((s) => s.importDevSecrets);
   const sync = useMail((s) => s.sync);
   const notificationsEnabled = useMail((s) => s.notificationsEnabled);
   const setNotifications = useMail((s) => s.setNotifications);
@@ -94,6 +96,20 @@ export function SettingsDialog() {
                 </button>
               </div>
             ))}
+
+            {isTauri && (
+              <div className="settings-account">
+                <div className="settings-account-text">
+                  <div className="settings-account-name">Пароли из локального файла</div>
+                  <div className="settings-account-email">
+                    Перенести недостающие пароли из ~/.config/noctpost/secrets.json в Keychain
+                  </div>
+                </div>
+                <button className="btn" onClick={() => void importDevSecrets()}>
+                  Перенести
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="settings-section">

@@ -59,12 +59,11 @@ fn read_keychain_vault() -> std::collections::HashMap<String, String> {
         .unwrap_or_default()
 }
 
-fn write_keychain_vault(map: &std::collections::HashMap<String, String>) {
-    if let Ok(raw) = serde_json::to_string(map) {
-        if let Ok(entry) = secret_entry(KEYCHAIN_VAULT) {
-            let _ = entry.set_password(&raw);
-        }
-    }
+fn write_keychain_vault(map: &std::collections::HashMap<String, String>) -> Result<(), String> {
+    let raw = serde_json::to_string(map).map_err(err)?;
+    secret_entry(KEYCHAIN_VAULT)?
+        .set_password(&raw)
+        .map_err(err)
 }
 
 fn password_for(email: &str) -> Result<String, String> {
@@ -79,7 +78,7 @@ fn password_for(email: &str) -> Result<String, String> {
 
     let legacy = secret_entry(email)?.get_password().map_err(err)?;
     vault.insert(email.to_string(), legacy.clone());
-    write_keychain_vault(&vault);
+    write_keychain_vault(&vault)?;
     if let Ok(entry) = secret_entry(email) {
         let _ = entry.delete_credential();
     }
@@ -89,7 +88,7 @@ fn password_for(email: &str) -> Result<String, String> {
 fn forget_password(email: &str) {
     let mut vault = read_keychain_vault();
     if vault.remove(email).is_some() {
-        write_keychain_vault(&vault);
+        let _ = write_keychain_vault(&vault);
     }
     if let Ok(entry) = secret_entry(email) {
         let _ = entry.delete_credential();
@@ -99,7 +98,7 @@ fn forget_password(email: &str) {
 fn remember_password(email: &str, password: &str) -> Result<(), String> {
     let mut vault = read_keychain_vault();
     vault.insert(email.to_string(), password.to_string());
-    write_keychain_vault(&vault);
+    write_keychain_vault(&vault)?;
     if let Ok(entry) = secret_entry(email) {
         let _ = entry.delete_credential();
     }
@@ -465,6 +464,42 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// One-time recovery: merge `~/.config/noctpost/secrets.json` into the
+/// Keychain vault. Used when a release build has accounts whose passwords only
+/// exist in the dev vault.
+#[tauri::command]
+fn import_dev_secrets() -> Result<usize, String> {
+    let path = local_dev_secrets_path()
+        .ok_or_else(|| "Файл ~/.config/noctpost/secrets.json не найден".to_string())?;
+    let raw = std::fs::read_to_string(&path).map_err(err)?;
+    let file: std::collections::HashMap<String, String> =
+        serde_json::from_str(&raw).map_err(err)?;
+    let mut vault = read_keychain_vault();
+    let mut added = 0;
+    for (email, password) in file {
+        if !password.is_empty() && !vault.contains_key(&email) {
+            vault.insert(email, password);
+            added += 1;
+        }
+    }
+    if added > 0 {
+        write_keychain_vault(&vault)?;
+    }
+    Ok(added)
+}
+
+fn local_dev_secrets_path() -> Option<std::path::PathBuf> {
+    if let Ok(path) = std::env::var("NOCTPOST_SECRETS_FILE") {
+        let path = std::path::PathBuf::from(path);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    let path = std::path::PathBuf::from(home).join(".config/noctpost/secrets.json");
+    path.exists().then_some(path)
+}
+
 /// Dev convenience: `NOCTPOST_IMPORT=/path/accounts.json` adds accounts on
 /// launch (settings and passwords included). The file stays outside the repo.
 fn import_accounts(store: &Store, path: &str) {
@@ -779,6 +814,7 @@ pub fn run() {
             restore_threads,
             sync_all,
             sync_account,
+            import_dev_secrets,
             restart_app,
             send_message,
             save_attachment,

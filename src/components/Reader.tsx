@@ -76,6 +76,7 @@ export function Reader() {
   return (
     <section className="reader-pane">
       <div className="reader-toolbar" data-tauri-drag-region>
+        <div className="reader-toolbar-main" data-tauri-drag-region>
         <button
           className="action primary"
           data-tip="Ответить (R)"
@@ -100,9 +101,9 @@ export function Reader() {
         >
           <Icon name="forward" size={15} />
         </button>
+        </div>
 
-        <div className="spacer" data-tauri-drag-region />
-
+        <div className="reader-toolbar-actions" data-tauri-drag-region>
         <button
           className={`action icon-only${thread.starred ? " primary" : ""}`}
           data-tip="В избранное (S)"
@@ -134,6 +135,7 @@ export function Reader() {
         <button className="action icon-only" data-tip="Ещё" onClick={() => pushToast("Меню письма — скоро")}>
           <Icon name="more" size={15} />
         </button>
+        </div>
       </div>
 
       <div className="reader-scroll">
@@ -245,21 +247,21 @@ export function Reader() {
               )}
             </article>
           ))}
-
-          <div style={{ marginTop: 24, display: "flex", gap: 8, justifyContent: "center" }}>
-            <button className="action" onClick={() => step(-1)}>
-              <Icon name="chevron-down" size={14} style={{ transform: "rotate(90deg)" }} />
-              Предыдущее
-              <kbd>K</kbd>
-            </button>
-            <button className="action" onClick={() => step(1)}>
-              Следующее
-              <kbd>J</kbd>
-              <Icon name="chevron-right" size={14} />
-            </button>
-          </div>
         </div>
       </div>
+
+      <footer className="reader-footer">
+        <button className="action" onClick={() => step(-1)}>
+          <Icon name="chevron-down" size={14} style={{ transform: "rotate(90deg)" }} />
+          Предыдущее
+          <kbd>K</kbd>
+        </button>
+        <button className="action" onClick={() => step(1)}>
+          Следующее
+          <kbd>J</kbd>
+          <Icon name="chevron-right" size={14} />
+        </button>
+      </footer>
     </section>
   );
 }

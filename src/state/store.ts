@@ -137,6 +137,7 @@ interface MailState {
   init: () => Promise<void>;
   reload: () => Promise<void>;
   sync: () => Promise<void>;
+  importDevSecrets: () => Promise<void>;
   setAddOpen: (open: boolean) => void;
   setView: (view: string, accountId?: string | null) => Promise<void>;
   setFilters: (patch: Partial<Pick<MailState, "unreadOnly" | "starredOnly">>) => Promise<void>;
@@ -231,6 +232,13 @@ function lettersWord(count: number): string {
   if (mod10 === 1 && mod100 !== 11) return "письмо";
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "письма";
   return "писем";
+}
+
+function syncErrorText(error: string): string {
+  if (/No matching entry found in secure storage/i.test(error)) {
+    return "нет пароля в Keychain";
+  }
+  return error;
 }
 
 export const useMail = create<MailState>((set, get) => {
@@ -409,7 +417,20 @@ export const useMail = create<MailState>((set, get) => {
         const failed = reports.filter((report) => report.error);
         await get().reload();
         if (failed.length > 0) {
-          get().pushToast(`Ошибка синхронизации: ${failed[0].error}`);
+          const missing = failed.filter((report) =>
+            /No matching entry found in secure storage/i.test(report.error ?? ""),
+          );
+          if (missing.length > 1) {
+            get().pushToast(
+              `Нет пароля у ${missing.length} аккаунтов — перенесите их в Настройках`,
+            );
+          } else if (missing.length === 1) {
+            get().pushToast(`Нет пароля у ${missing[0].email}`);
+          } else {
+            get().pushToast(
+              `Не синхронизировано ${failed[0].email}: ${syncErrorText(failed[0].error ?? "")}`,
+            );
+          }
         } else {
           get().pushToast(fetched > 0 ? `Синхронизировано · ${fetched} писем` : "Новых писем нет");
         }
@@ -417,6 +438,20 @@ export const useMail = create<MailState>((set, get) => {
         get().pushToast(`Ошибка синхронизации: ${String(error)}`);
       } finally {
         set({ syncing: false });
+      }
+    },
+
+    importDevSecrets: async () => {
+      try {
+        const added = await api.importDevSecrets();
+        if (added > 0) {
+          get().pushToast(`Перенесено паролей: ${added}`);
+          await get().sync();
+        } else {
+          get().pushToast("Новых паролей в локальном файле нет");
+        }
+      } catch (error) {
+        get().pushToast(`Не удалось перенести пароли: ${String(error)}`);
       }
     },
 
@@ -439,11 +474,15 @@ export const useMail = create<MailState>((set, get) => {
 
     syncAccount: async (id) => {
       try {
-        await api.syncAccount(id);
+        const report = await api.syncAccount(id);
         await get().reload();
-        get().pushToast("Аккаунт синхронизирован");
+        if (report.error) {
+          get().pushToast(`Не синхронизировано ${report.email}: ${syncErrorText(report.error)}`);
+        } else {
+          get().pushToast("Аккаунт синхронизирован");
+        }
       } catch (error) {
-        get().pushToast(`Ошибка синхронизации: ${String(error)}`);
+        get().pushToast(`Ошибка синхронизации: ${syncErrorText(String(error))}`);
       }
     },
 

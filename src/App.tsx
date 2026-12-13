@@ -13,6 +13,7 @@ import { Composer } from "./components/Composer";
 import { ContactsView } from "./components/ContactsView";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { LogoMark } from "./components/Icon";
+import { PaneResizer } from "./components/PaneResizer";
 import { Reader } from "./components/Reader";
 import { RulesDialog } from "./components/RulesDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -221,6 +222,7 @@ export default function App() {
         ) : (
           <>
             <ThreadList />
+            <PaneResizer />
             <Reader />
           </>
         )}

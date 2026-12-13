@@ -541,6 +541,9 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "restart_app":
       result = null;
       break;
+    case "import_dev_secrets":
+      result = 0;
+      break;
     default:
       return Promise.reject(new Error(`mock: unknown command ${cmd}`));
   }

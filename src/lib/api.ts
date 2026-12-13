@@ -63,5 +63,6 @@ export const api = {
   removeAccount: (accountId: string) => call<null>("remove_account", { accountId }),
   syncAll: () => call<SyncReport[]>("sync_all"),
   syncAccount: (accountId: string) => call<SyncReport>("sync_account", { accountId }),
+  importDevSecrets: () => call<number>("import_dev_secrets"),
   restartApp: () => call<null>("restart_app"),
 };
