@@ -1271,6 +1271,13 @@ export const useMail = create<MailState>((set, get) => {
         "Отменить",
         () => void undoEntry(undo),
       );
+      const boot = await api.bootstrap();
+      set({
+        accounts: boot.accounts,
+        folders: boot.folders,
+        snoozedCount: boot.snoozed,
+        accountViews: boot.accountViews,
+      });
       if (get().view === "starred") await loadThreads();
     },
 

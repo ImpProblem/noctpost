@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -212,6 +213,7 @@ impl Store {
             conn: Mutex::new(conn),
         };
         store.seed_if_empty()?;
+        store.rebuild_people_if_needed()?;
         Ok(store)
     }
 
@@ -293,6 +295,68 @@ impl Store {
                 ],
             )?;
         }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// One-time rebuild of address-book counters from the messages table.
+    /// Earlier builds counted locally sent copies (from the Sent folder) as
+    /// received, so existing people rows can be wrong.
+    fn rebuild_people_if_needed(&self) -> Result<()> {
+        let mut conn = self.lock();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version >= 1 {
+            return Ok(());
+        }
+        let tx = conn.transaction()?;
+
+        let own: HashSet<String> = {
+            let mut stmt = tx.prepare("SELECT email FROM accounts")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            rows.filter_map(|r| r.ok())
+                .map(|email| email.trim().to_lowercase())
+                .collect()
+        };
+
+        let rows = {
+            let mut stmt =
+                tx.prepare("SELECT from_name, from_email, to_addr, cc_addr, date FROM messages")?;
+            let iter = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            })?;
+            iter.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        let mut people: BTreeMap<String, PersonCount> = BTreeMap::new();
+        for (from_name, from_email, to_raw, cc_raw, date) in rows {
+            let from = Person::new(&from_name, &from_email);
+            if own.contains(&from.email.trim().to_lowercase()) {
+                for person in parse_people(to_raw) {
+                    bump_person(&mut people, &person, true, date);
+                }
+                for person in parse_people(cc_raw) {
+                    bump_person(&mut people, &person, true, date);
+                }
+            } else {
+                bump_person(&mut people, &from, false, date);
+            }
+        }
+
+        tx.execute("DELETE FROM people", [])?;
+        for (email, stat) in people {
+            tx.execute(
+                "INSERT INTO people(email, name, sent, received, last_seen) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![email, stat.name, stat.sent, stat.received, stat.last_seen],
+            )?;
+        }
+        tx.pragma_update(None, "user_version", 1)?;
         tx.commit()?;
         Ok(())
     }
@@ -826,15 +890,7 @@ impl Store {
             ],
         )?;
 
-        let now = incoming.date;
-        tx.execute(
-            "INSERT INTO people(email, name, received, sent, last_seen) VALUES (?1, ?2, 1, 0, ?3) \
-             ON CONFLICT(email) DO UPDATE SET \
-             name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE people.name END, \
-             received = people.received + 1, \
-             last_seen = MAX(people.last_seen, excluded.last_seen)",
-            params![incoming.from.email, incoming.from.name, now],
-        )?;
+        record_message_people(&tx, incoming)?;
 
         tx.execute(
             "DELETE FROM attachments WHERE message_id = ?1",
@@ -1724,6 +1780,74 @@ fn folder_kind(value: &str) -> FolderKind {
     }
 }
 
+#[derive(Default)]
+struct PersonCount {
+    name: String,
+    sent: i64,
+    received: i64,
+    last_seen: i64,
+}
+
+fn bump_person(
+    people: &mut BTreeMap<String, PersonCount>,
+    person: &Person,
+    sent: bool,
+    date: i64,
+) {
+    let email = person.email.trim().to_lowercase();
+    if email.is_empty() {
+        return;
+    }
+    let entry = people.entry(email).or_default();
+    if entry.name.is_empty() && !person.name.trim().is_empty() {
+        entry.name = person.name.trim().to_string();
+    }
+    if sent {
+        entry.sent += 1;
+    } else {
+        entry.received += 1;
+    }
+    entry.last_seen = entry.last_seen.max(date);
+}
+
+fn record_message_people(
+    tx: &rusqlite::Transaction<'_>,
+    incoming: &IncomingMessage,
+) -> Result<()> {
+    let own: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM accounts WHERE ulower(email) = ulower(?1)",
+        params![incoming.from.email],
+        |r| r.get(0),
+    )?;
+
+    if own == 0 {
+        tx.execute(
+            "INSERT INTO people(email, name, received, sent, last_seen) VALUES (?1, ?2, 1, 0, ?3) \
+             ON CONFLICT(email) DO UPDATE SET \
+             name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE people.name END, \
+             received = people.received + 1, \
+             last_seen = MAX(people.last_seen, excluded.last_seen)",
+            params![incoming.from.email, incoming.from.name, incoming.date],
+        )?;
+        return Ok(());
+    }
+
+    for person in incoming.to.iter().chain(incoming.cc.iter()) {
+        if person.email.trim().is_empty() {
+            continue;
+        }
+        tx.execute(
+            "INSERT INTO people(email, name, sent, received, last_seen) VALUES (?1, ?2, 1, 0, ?3) \
+             ON CONFLICT(email) DO UPDATE SET \
+             name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE people.name END, \
+             sent = people.sent + 1, \
+             last_seen = MAX(people.last_seen, excluded.last_seen)",
+            params![person.email, person.name, incoming.date],
+        )?;
+    }
+    Ok(())
+}
+
 fn parse_people(raw: String) -> Vec<Person> {
     serde_json::from_str(&raw).unwrap_or_default()
 }
@@ -1867,6 +1991,25 @@ mod tests {
             .unwrap();
         assert_eq!(from_max.len(), 2);
         assert!(from_max.windows(2).all(|w| w[0].date >= w[1].date));
+    }
+
+    #[test]
+    fn people_counts_match_contact_history() {
+        let store = Store::open_in_memory().unwrap();
+        let person = store
+            .suggest_people("max@studiosever.ru", 10)
+            .unwrap()
+            .into_iter()
+            .find(|p| p.email == "max@studiosever.ru")
+            .expect("max is in the address book");
+        let sent = store
+            .list_contact_messages("max@studiosever.ru", "sent", 50)
+            .unwrap();
+        let received = store
+            .list_contact_messages("max@studiosever.ru", "received", 50)
+            .unwrap();
+        assert_eq!(person.sent, sent.len() as i64);
+        assert_eq!(person.received, received.len() as i64);
     }
 
     #[test]
