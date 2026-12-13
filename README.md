@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/banner.png" alt="noctpost — calm email for many inboxes" width="100%">
+</p>
+
 # noctpost
 
 Почтовый клиент для macOS, Windows и Linux, дальше — iOS и Android.
