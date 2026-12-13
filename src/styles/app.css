@@ -116,6 +116,25 @@ html:not(.platform-mac) .traffic-preview {
   display: none;
 }
 
+/* Native fullscreen hides the traffic lights until hover, so the reserved
+   titlebar strip can disappear and the sidebar starts at the window edge. */
+html.window-fullscreen .traffic-preview {
+  display: none;
+}
+
+html.platform-mac.window-fullscreen .window-drag {
+  display: none;
+}
+
+html.platform-mac.window-fullscreen .sidebar,
+html.platform-mac.window-fullscreen .sidebar.collapsed {
+  padding-top: 0;
+}
+
+html.platform-mac.window-fullscreen .side-tabs {
+  margin-top: 2px;
+}
+
 .logo-mark {
   border-radius: 7px;
   display: block;

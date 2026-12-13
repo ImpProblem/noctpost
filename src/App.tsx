@@ -50,6 +50,46 @@ export default function App() {
     document.documentElement.classList.toggle("platform-mac", /Mac/i.test(navigator.userAgent));
   }, []);
 
+  // In native fullscreen macOS hides the traffic lights until hover; the top
+  // inset can collapse so mail starts at the very top of the window.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    if (!isTauri) {
+      const sync = () =>
+        document.documentElement.classList.toggle(
+          "window-fullscreen",
+          Boolean(document.fullscreenElement),
+        );
+      sync();
+      document.addEventListener("fullscreenchange", sync);
+      return () => document.removeEventListener("fullscreenchange", sync);
+    }
+
+    const sync = async () => {
+      const fullscreen = await getCurrentWindow()
+        .isFullscreen()
+        .catch(() => false);
+      if (!disposed) {
+        document.documentElement.classList.toggle("window-fullscreen", fullscreen);
+      }
+    };
+
+    void sync();
+    void getCurrentWindow()
+      .onResized(() => void sync())
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   // Unlock audio on the first real interaction, so the later chime is not blocked.
   useEffect(() => {
     const unlock = () => primeNewMailSound();
