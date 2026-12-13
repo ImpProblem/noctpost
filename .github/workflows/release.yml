@@ -58,7 +58,7 @@ jobs:
       - name: Google OAuth client secret
         env:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-        run: printf '%s' "$GOOGLE_CLIENT_SECRET" > src-tauri/google.secret
+        run: node -e "require('fs').writeFileSync('src-tauri/google.secret', process.env.GOOGLE_CLIENT_SECRET || '')"
 
       - name: Build and publish
         uses: tauri-apps/tauri-action@v0

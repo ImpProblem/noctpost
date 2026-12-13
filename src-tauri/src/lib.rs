@@ -412,6 +412,59 @@ async fn sync_account(
     .map_err(err)
 }
 
+/// Restart after an update without showing a second Dock tile on macOS.
+///
+/// Tauri 2.12.2+ runs `open -n` while the old process is still alive, and the
+/// Dock puts that instance on its own tile. Here a detached waiter starts the
+/// new copy only after this process has exited, so the pinned tile is reused.
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::process::CommandExt;
+
+        let bundle = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
+            .and_then(|macos| macos.parent().map(|p| p.to_path_buf()))
+            .and_then(|contents| contents.parent().map(|p| p.to_path_buf()))
+            .filter(|path| {
+                path.extension()
+                    .map(|ext| ext.to_string_lossy().as_ref() == "app")
+                    .unwrap_or(false)
+            });
+
+        if let Some(bundle) = bundle {
+            let pid = std::process::id();
+            let path = shell_quote(&bundle.display().to_string());
+            let script = format!(
+                "for _ in $(seq 1 300); do kill -0 {pid} 2>/dev/null || break; sleep 0.1; done; \
+                 /usr/bin/open -n {path}"
+            );
+            let detached = std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(script)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .process_group(0)
+                .spawn()
+                .is_ok();
+            if detached {
+                app.exit(0);
+                return;
+            }
+        }
+    }
+
+    app.request_restart();
+}
+
+#[cfg(target_os = "macos")]
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
 /// Dev convenience: `NOCTPOST_IMPORT=/path/accounts.json` adds accounts on
 /// launch (settings and passwords included). The file stays outside the repo.
 fn import_accounts(store: &Store, path: &str) {
@@ -726,6 +779,7 @@ pub fn run() {
             restore_threads,
             sync_all,
             sync_account,
+            restart_app,
             send_message,
             save_attachment,
             list_rules,

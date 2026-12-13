@@ -50,9 +50,11 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
 
     let observer: ResizeObserver | undefined;
     const update = () => {
-      const element = document.documentElement;
-      if (!element) return;
-      setHeight(Math.min(6000, Math.max(60, element.scrollHeight + 6)));
+      const body = document.body;
+      if (!body) return;
+      // Measure the body, not the document element: the latter never reports
+      // less than the iframe viewport, so the frame could only ever grow.
+      setHeight(Math.min(6000, Math.max(60, body.scrollHeight)));
     };
     update();
     observer = new ResizeObserver(update);

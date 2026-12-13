@@ -1,6 +1,5 @@
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
-import { isTauri } from "./api";
+import { api, isTauri } from "./api";
 
 let pending: Update | null = null;
 
@@ -48,5 +47,7 @@ export async function downloadUpdate(
 export async function installDownloaded(): Promise<void> {
   if (!pending) throw new Error("обновление не найдено");
   await pending.install();
-  await relaunch();
+  // Custom restart: on macOS Tauri's own relaunch opens a second instance
+  // before this one exits, which creates a duplicate Dock tile.
+  await api.restartApp();
 }
