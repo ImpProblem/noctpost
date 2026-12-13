@@ -1037,6 +1037,48 @@ impl Store {
         Ok(rows)
     }
 
+    /// Messages exchanged with one address. `sent` means mail from one of the
+    /// configured accounts, with the contact in To or Cc; anything else is
+    /// treated as received from that address.
+    pub fn list_contact_messages(
+        &self,
+        email: &str,
+        direction: &str,
+        limit: i64,
+    ) -> Result<Vec<ContactMessage>> {
+        let email = email.trim().to_lowercase();
+        if email.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock();
+        let sql = if direction.eq_ignore_ascii_case("sent") {
+            "SELECT m.thread_id, m.id, m.subject, substr(m.body_text, 1, 180), m.date, m.unread \
+             FROM messages m \
+             WHERE EXISTS (SELECT 1 FROM accounts a WHERE ulower(a.email) = ulower(m.from_email)) \
+               AND (instr(ulower(m.to_addr), ?1) > 0 OR instr(ulower(m.cc_addr), ?1) > 0) \
+             ORDER BY m.date DESC LIMIT ?2"
+        } else {
+            "SELECT m.thread_id, m.id, m.subject, substr(m.body_text, 1, 180), m.date, m.unread \
+             FROM messages m \
+             WHERE ulower(m.from_email) = ?1 \
+             ORDER BY m.date DESC LIMIT ?2"
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt
+            .query_map(params![email, limit.clamp(1, 500)], |r| {
+                Ok(ContactMessage {
+                    thread_id: r.get(0)?,
+                    message_id: r.get(1)?,
+                    subject: r.get(2)?,
+                    snippet: r.get(3)?,
+                    date: r.get(4)?,
+                    unread: r.get::<_, i64>(5)? != 0,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     pub fn list_rules(&self) -> Result<Vec<Rule>> {
         let conn = self.lock();
         let mut stmt = conn.prepare(
@@ -1793,6 +1835,28 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let hits = store.search("смета", 10).unwrap();
         assert!(!hits.is_empty(), "expected demo data to mention смета");
+    }
+
+    #[test]
+    fn contact_history_splits_sent_and_received() {
+        let store = Store::open_in_memory().unwrap();
+
+        let sent = store
+            .list_contact_messages("office@rent.ru", "sent", 50)
+            .unwrap();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].subject.to_lowercase().contains("аренда"));
+
+        let to_max = store
+            .list_contact_messages("max@studiosever.ru", "sent", 50)
+            .unwrap();
+        assert_eq!(to_max.len(), 1);
+
+        let from_max = store
+            .list_contact_messages("max@studiosever.ru", "received", 50)
+            .unwrap();
+        assert_eq!(from_max.len(), 2);
+        assert!(from_max.windows(2).all(|w| w[0].date >= w[1].date));
     }
 
     #[test]

@@ -180,3 +180,13 @@ export interface PersonSuggestion {
   received: number;
   lastSeen: number;
 }
+
+/** One message in the address-book history for a contact. */
+export interface ContactMessage {
+  threadId: string;
+  messageId: string;
+  subject: string;
+  snippet: string;
+  date: number;
+  unread: boolean;
+}

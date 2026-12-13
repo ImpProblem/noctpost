@@ -1,21 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 
 const STYLES = `
-  html, body { margin: 0; padding: 0; background: #0b0d11; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #0b0d11; color-scheme: dark; max-width: 100%; overflow-x: hidden; }
   body {
     color: #d3d8e0;
     font: 14px/1.62 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
     word-break: break-word;
+    overflow-wrap: anywhere;
   }
+  body * { max-width: 100% !important; }
   a { color: #c4b5fd; text-decoration: none; border-bottom: 1px solid rgba(167,139,250,.35); }
-  img { max-width: 100%; height: auto; }
-  table { max-width: 100%; border-collapse: collapse; }
-  td, th { padding: 4px 8px; }
+  img, video { max-width: 100% !important; height: auto; }
+  table { max-width: 100% !important; width: auto !important; border-collapse: collapse; }
+  td, th { padding: 4px 8px; overflow-wrap: anywhere; }
   blockquote {
     margin: 8px 0; padding-left: 10px;
     border-left: 2px solid #2a2f37; color: #a2aab7;
   }
   pre, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
+  pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
   h1, h2, h3 { font-size: 16px; line-height: 1.3; margin: 12px 0 6px; }
 `;
 

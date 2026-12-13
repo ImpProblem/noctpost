@@ -225,6 +225,18 @@ pub struct SearchHit {
     pub date: i64,
 }
 
+/// One message in a contact's correspondence, used by the address book.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactMessage {
+    pub thread_id: String,
+    pub message_id: String,
+    pub subject: String,
+    pub snippet: String,
+    pub date: i64,
+    pub unread: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountViewCount {

@@ -3,6 +3,7 @@ import { mockInvoke } from "./mock";
 import type {
   Account,
   Bootstrap,
+  ContactMessage,
   NewAccountInput,
   NewRule,
   Rule,
@@ -47,6 +48,8 @@ export const api = {
   sendMessage: (input: OutgoingMessage) => call<string>("send_message", { input }),
   suggestPeople: (query: string, limit = 100) =>
     call<PersonSuggestion[]>("suggest_people", { query, limit }),
+  listContactMessages: (email: string, direction: "sent" | "received", limit = 200) =>
+    call<ContactMessage[]>("list_contact_messages", { email, direction, limit }),
   saveAttachment: (attachmentId: string, path: string) =>
     call<null>("save_attachment", { attachmentId, path }),
   listRules: () => call<Rule[]>("list_rules"),

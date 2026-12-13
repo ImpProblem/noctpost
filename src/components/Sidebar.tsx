@@ -92,10 +92,14 @@ function UpdateChip() {
         status === "ready" ? " ready" : ""
       }`}
       data-tip={hint}
+      aria-label={hint}
       onClick={onClick}
       disabled={status === "checking" || status === "downloading" || status === "installing"}
     >
-      {label}
+      {(status === "checking" || status === "downloading" || status === "installing") && (
+        <span className="chip-loader" aria-hidden="true" />
+      )}
+      {status !== "checking" && status !== "installing" && <span>{label}</span>}
     </button>
   );
 }
@@ -248,7 +252,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="side-top">
-        <div className="side-tabs">
+        <div className="side-tabs" data-tauri-drag-region>
           <button
             className={`side-tab${tab === "mail" ? " active" : ""}`}
             onClick={() => setTab("mail")}

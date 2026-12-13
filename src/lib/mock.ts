@@ -3,6 +3,7 @@ import type {
   Account,
   AccountViewCount,
   Bootstrap,
+  ContactMessage,
   Folder,
   FolderKind,
   Message,
@@ -229,8 +230,37 @@ function getThread(threadId: string): ThreadDetail | null {
   return { thread: summary, messages: detail };
 }
 
-function search(query: string, limit: number): SearchHit[] {
-  const needle = query.trim().toLowerCase();
+function listContactMessages(
+  email: string,
+  direction: string,
+  limit: number,
+): ContactMessage[] {
+  const target = email.trim().toLowerCase();
+  if (!target) return [];
+  const own = new Set(accounts.map((account) => account.email.toLowerCase()));
+  return messages
+    .filter((message) => {
+      if (direction === "sent") {
+        if (!own.has(message.from.email.toLowerCase())) return false;
+        return [...(message.to ?? []), ...(message.cc ?? [])].some(
+          (person) => person.email.toLowerCase() === target,
+        );
+      }
+      return message.from.email.toLowerCase() === target;
+    })
+    .sort((a, b) => dateMs(b.date) - dateMs(a.date))
+    .slice(0, limit)
+    .map((message) => ({
+      threadId: message.threadId,
+      messageId: message.id,
+      subject: message.subject,
+      snippet: message.bodyText.replace(/\s+/g, " ").slice(0, 180),
+      date: dateMs(message.date),
+      unread: isUnread(message, message.threadId),
+    }));
+}
+
+function search(query: string, limit: number): SearchHit[] {  const needle = query.trim().toLowerCase();
   if (!needle) return [];
   const hits: SearchHit[] = [];
   for (const m of messages) {
@@ -349,11 +379,15 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
         current.lastSeen = Math.max(current.lastSeen, date);
         people.set(person.email, current);
       };
+      const own = new Set(accounts.map((account) => account.email.toLowerCase()));
       for (const message of messages) {
         const date = dateMs(message.date);
-        add(message.from, false, date);
-        for (const person of message.to ?? []) add(person, true, date);
-        for (const person of message.cc ?? []) add(person, true, date);
+        if (own.has(message.from.email.toLowerCase())) {
+          for (const person of message.to ?? []) add(person, true, date);
+          for (const person of message.cc ?? []) add(person, true, date);
+        } else {
+          add(message.from, false, date);
+        }
       }
       const all = Array.from(people.values());
       const filtered = query
@@ -368,6 +402,13 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
         .slice(0, (a.limit as number) ?? 100);
       break;
     }
+    case "list_contact_messages":
+      result = listContactMessages(
+        a.email as string,
+        a.direction as string,
+        (a.limit as number) ?? 200,
+      );
+      break;
     case "list_rules":
       result = mockRules.map((rule) => ({ ...rule }));
       break;

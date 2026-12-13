@@ -542,6 +542,19 @@ async fn suggest_people(
         .map_err(err)
 }
 
+#[tauri::command]
+async fn list_contact_messages(
+    state: State<'_, AppState>,
+    email: String,
+    direction: String,
+    limit: Option<i64>,
+) -> Result<Vec<noct_core::ContactMessage>, String> {
+    state
+        .store
+        .list_contact_messages(&email, &direction, limit.unwrap_or(200))
+        .map_err(err)
+}
+
 
 #[tauri::command]
 async fn gmail_auth(state: State<'_, AppState>) -> Result<Account, String> {
@@ -708,6 +721,7 @@ pub fn run() {
             add_account,
             remove_account,
             suggest_people,
+            list_contact_messages,
             gmail_auth,
             restore_threads,
             sync_all,
