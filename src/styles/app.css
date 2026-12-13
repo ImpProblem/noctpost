@@ -1321,6 +1321,15 @@ body.resizing iframe {
   color: var(--text);
 }
 
+/* Icons wrapped in a span (for the spin animation) need their own centring;
+   as plain inline content they sit above the middle of the button. */
+.icon-btn > span,
+.btn > span,
+.action > span {
+  display: grid;
+  place-items: center;
+}
+
 .icon-btn.on {
   color: var(--accent);
 }
