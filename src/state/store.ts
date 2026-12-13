@@ -720,6 +720,14 @@ export const useMail = create<MailState>((set, get) => {
 
     openComposer: async (mode, threadId, prefill) => {
       const seq = ++composeSeq;
+      // A minimized draft is still unsaved work. Expanding it is safer than
+      // replacing it with a new compose window.
+      const currentDraft = get().composer;
+      if (currentDraft && !currentDraft.sending && get().composerMinimized) {
+        set({ composerMinimized: false });
+        get().pushToast("Сначала отправьте или закройте текущее письмо");
+        return;
+      }
       // A new draft always opens expanded, even if the previous one was
       // minimized into the corner card.
       if (get().composerMinimized) set({ composerMinimized: false });
