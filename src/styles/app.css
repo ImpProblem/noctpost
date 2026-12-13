@@ -230,40 +230,6 @@ html.platform-mac .side-tabs {
   padding: 0 10px 8px;
 }
 
-.side-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-}
-
-/* The "Установить" chip needs the room; the action buttons shrink to icons. */
-.side-actions.compact .side-action span:last-child {
-  display: none;
-}
-
-.side-action {
-  height: 26px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 7px;
-  border-radius: 6px;
-  color: var(--text-3);
-  font-size: 11.5px;
-  white-space: nowrap;
-  transition: background 100ms ease, color 100ms ease;
-}
-
-.side-action:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.side-action:disabled {
-  opacity: 0.55;
-}
-
 .version-chip {
   height: 24px;
   min-width: 40px;
@@ -767,12 +733,35 @@ html.platform-mac .sidebar.collapsed {
 
 .side-footer {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   padding: 8px;
   border-top: 1px solid var(--border);
 }
 
-.side-footer .side-item {
-  height: 32px;
+.side-footer .version-chip {
+  margin-right: auto;
+}
+
+.side-footer-btn {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--text-3);
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.side-footer-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-footer-btn:disabled {
+  opacity: 0.55;
 }
 
 /* ------------------------------------------------------------ contacts pane */
@@ -2618,15 +2607,6 @@ html.platform-mac .sidebar.collapsed {
   :root {
     --sidebar-w: 214px;
     --list-w: 360px;
-  }
-
-  /* Keep the action row on one line; the icons still carry tooltips. */
-  .side-action span:last-child {
-    display: none;
-  }
-
-  .side-action {
-    padding: 0 8px;
   }
 }
 

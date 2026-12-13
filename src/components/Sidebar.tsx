@@ -129,7 +129,6 @@ export function Sidebar() {
   const contactEmail = useMail((s) => s.contactEmail);
   const loadContacts = useMail((s) => s.loadContacts);
   const selectContact = useMail((s) => s.selectContact);
-  const updateStatus = useMail((s) => s.updateStatus);
 
   /** Accounts start collapsed; the chevron reveals their folders. */
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -229,6 +228,9 @@ export function Sidebar() {
 
         <div className="side-spacer" />
 
+        <div className="collapsed-version">
+          <UpdateChip />
+        </div>
         <button
           className="collapsed-item"
           data-tip={syncing ? "Синхронизация…" : "Обновить почту (⌘R)"}
@@ -239,9 +241,6 @@ export function Sidebar() {
             <Icon name="refresh" size={16} />
           </span>
         </button>
-        <div className="collapsed-version">
-          <UpdateChip />
-        </div>
         <button className="collapsed-item" data-tip="Настройки" onClick={openSettings}>
           <Icon name="settings" size={16} />
         </button>
@@ -288,20 +287,6 @@ export function Sidebar() {
             </button>
           </div>
 
-          <div className={`side-actions${updateStatus === "ready" ? " compact" : ""}`}>
-            <UpdateChip />
-            <button
-              className="side-action"
-              data-tip={syncing ? "Синхронизация…" : "Обновить почту (⌘R)"}
-              onClick={() => void sync()}
-              disabled={syncing}
-            >
-              <span className={syncing ? "spin" : ""}>
-                <Icon name="refresh" size={12} />
-              </span>
-              <span>Обновить</span>
-            </button>
-          </div>
           {tab === "mail" && (
             <div className="side-toggle-row">
               <DoneToggle />
@@ -467,9 +452,19 @@ export function Sidebar() {
       )}
 
       <div className="side-footer">
-        <button className="side-item" data-tip="Настройки" onClick={openSettings}>
-          <Icon name="settings" size={15} className="side-icon" />
-          <span>Настройки</span>
+        <UpdateChip />
+        <button
+          className="side-footer-btn"
+          data-tip={syncing ? "Синхронизация…" : "Обновить почту (⌘R)"}
+          onClick={() => void sync()}
+          disabled={syncing}
+        >
+          <span className={syncing ? "spin" : ""}>
+            <Icon name="refresh" size={14} />
+          </span>
+        </button>
+        <button className="side-footer-btn" data-tip="Настройки" onClick={openSettings}>
+          <Icon name="settings" size={14} />
         </button>
       </div>
     </aside>
