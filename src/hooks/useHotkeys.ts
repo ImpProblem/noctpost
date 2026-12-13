@@ -29,11 +29,8 @@ export function useHotkeys() {
         return;
       }
       if (typing || state.paletteOpen || state.snoozeOpen || state.composer) return;
-      if (meta && code === "KeyZ") {
-        event.preventDefault();
-        void state.undoLast();
-        return;
-      }
+      // An open context menu owns the next key, Escape included.
+      if (state.contextMenu) return;
       if (meta) {
         const digit = /^Digit([1-7])$/.exec(code);
         if (digit) {
@@ -42,6 +39,13 @@ export function useHotkeys() {
           void state.setView(views[Number(digit[1]) - 1]);
           return;
         }
+      }
+      // Mail shortcuts must not touch hidden mail while contacts are open.
+      if (state.workspaceTab !== "mail") return;
+      if (meta && code === "KeyZ") {
+        event.preventDefault();
+        void state.undoLast();
+        return;
       }
       if (meta && code === "KeyA") {
         event.preventDefault();

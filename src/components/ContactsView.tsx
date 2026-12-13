@@ -23,15 +23,16 @@ export function ContactsView() {
   const contactsLoading = useMail((s) => s.contactsLoading);
   const loadContacts = useMail((s) => s.loadContacts);
   const openComposer = useMail((s) => s.openComposer);
-  const updateComposer = useMail((s) => s.updateComposer);
   const pushToast = useMail((s) => s.pushToast);
 
   const person = contacts.find((c) => c.email === contactEmail) ?? null;
 
   const write = () => {
     if (!person) return;
-    openComposer("new");
-    updateComposer({ to: person.email });
+    void openComposer("new", undefined, {
+      to: person.email,
+      skipSavedDraft: true,
+    });
   };
 
   const copy = async () => {

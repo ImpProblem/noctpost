@@ -91,7 +91,11 @@ interface MailState {
   toggleRule: (id: string, enabled: boolean) => Promise<void>;
   removeRule: (id: string) => Promise<void>;
   composer: ComposerDraft | null;
-  openComposer: (mode: ComposeMode, threadId?: string) => void;
+  openComposer: (
+    mode: ComposeMode,
+    threadId?: string,
+    prefill?: { to?: string; skipSavedDraft?: boolean },
+  ) => Promise<void>;
   updateComposer: (patch: Partial<ComposerDraft>) => void;
   closeComposer: () => void;
   sendComposer: () => Promise<void>;
@@ -168,6 +172,7 @@ interface UndoEntry {
 
 let undoStack: UndoEntry[] = [];
 let undoSeq = 0;
+let contactsSeq = 0;
 
 function persistDraft(draft: ComposerDraft | null) {
   try {
@@ -414,7 +419,7 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     checkUpdate: async (silent = false) => {
-      if (get().updateStatus === "checking" || get().updateStatus === "downloading" || get().updateStatus === "installing") return;
+      if (get().updateStatus === "checking" || get().updateStatus === "downloading" || get().updateStatus === "installing" || get().updateStatus === "ready") return;
       set({ updateStatus: "checking", updateError: null });
       try {
         const available = await checkForUpdate();
@@ -488,20 +493,29 @@ export const useMail = create<MailState>((set, get) => {
       // The contact list needs width; a collapsed strip cannot show it.
       if (tab === "contacts") {
         if (get().sidebarCollapsed) get().setSidebarCollapsed(false);
-        if (get().contacts.length === 0) void get().loadContacts();
+        // Refresh on every visit: new senders appear only after a sync.
+        void get().loadContacts();
       }
     },
 
     loadContacts: async (query) => {
       const nextQuery = query ?? get().contactQuery;
+      // Only the newest keystroke may update the list or the spinner.
+      const seq = ++contactsSeq;
       set({ contactQuery: nextQuery, contactsLoading: true });
       try {
         const contacts = await api.suggestPeople(nextQuery, 400);
-        set({ contacts, contactsLoading: false });
+        if (seq !== contactsSeq) return;
         const selected = get().contactEmail;
-        if (!selected && contacts[0]) set({ contactEmail: contacts[0].email });
+        const keep = selected && contacts.some((person) => person.email === selected);
+        set({
+          contacts,
+          contactsLoading: false,
+          contactEmail: keep ? selected : (contacts[0]?.email ?? null),
+        });
       } catch {
-        set({ contacts: [], contactsLoading: false });
+        if (seq !== contactsSeq) return;
+        set({ contacts: [], contactsLoading: false, contactEmail: null });
       }
     },
 
@@ -553,12 +567,13 @@ export const useMail = create<MailState>((set, get) => {
       get().pushToast("Правило удалено");
     },
 
-    openComposer: (mode, threadId) => {
+    openComposer: async (mode, threadId, prefill) => {
       const state = get();
 
       // A draft left open when the app quit is restored on the next "new
-      // message", not by popping a composer over the inbox on launch.
-      if (mode === "new" && !threadId) {
+      // message", not by popping a composer over the inbox on launch. Writing
+      // to a known contact skips it, so old text can't leak to a new address.
+      if (mode === "new" && !threadId && !prefill?.skipSavedDraft) {
         const saved = loadDraft();
         if (saved) {
           set({ composer: { ...saved, sending: false } });
@@ -566,11 +581,22 @@ export const useMail = create<MailState>((set, get) => {
           return;
         }
       }
-      const thread = threadId
-        ? state.threads.find((t) => t.id === threadId)
-        : undefined;
-      const detail =
+
+      // A reply from the list may point at a thread that is not open in the
+      // reader yet; load it instead of opening an empty composer.
+      let detail =
         state.detail && state.detail.thread.id === threadId ? state.detail : null;
+      if (threadId && mode !== "new" && !detail) {
+        detail = await api.getThread(threadId);
+        if (!detail) {
+          get().pushToast("Не удалось загрузить письмо");
+          return;
+        }
+      }
+
+      const thread = threadId
+        ? state.threads.find((t) => t.id === threadId) ?? detail?.thread
+        : undefined;
       const accountId = thread?.accountId ?? state.accounts[0]?.id;
       if (!accountId) {
         state.pushToast("Сначала добавьте аккаунт");
@@ -584,7 +610,7 @@ export const useMail = create<MailState>((set, get) => {
       const draft: ComposerDraft = {
         mode,
         accountId,
-        to: "",
+        to: prefill?.to ?? "",
         cc: "",
         bcc: "",
         subject: "",
@@ -742,6 +768,7 @@ export const useMail = create<MailState>((set, get) => {
 
     setView: async (view, accountId = null) => {
       set({
+        workspaceTab: "mail",
         view,
         accountId,
         detail: null,
@@ -754,7 +781,7 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     setFilters: async (patch) => {
-      set(patch);
+      set({ ...patch, workspaceTab: "mail" });
       const threads = await loadThreads();
       if (get().selectedId && !threads.some((t) => t.id === get().selectedId)) {
         await get().select(threads[0]?.id ?? null);
@@ -762,7 +789,7 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     setHideArchived: async (hide) => {
-      set({ hideArchived: hide });
+      set({ hideArchived: hide, workspaceTab: "mail" });
       const threads = await loadThreads();
       if (get().selectedId && !threads.some((t) => t.id === get().selectedId)) {
         await get().select(threads[0]?.id ?? null);
@@ -931,6 +958,7 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     openThread: async (id) => {
+      set({ workspaceTab: "mail" });
       if (!get().threads.some((t) => t.id === id)) {
         set({ view: "all", accountId: null });
         await loadThreads();

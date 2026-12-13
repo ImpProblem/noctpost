@@ -11,6 +11,15 @@ export interface AvailableUpdate {
 
 export async function checkForUpdate(): Promise<AvailableUpdate | null> {
   if (!isTauri) return null;
+  // A new check replaces the resource; release the old one explicitly.
+  if (pending) {
+    try {
+      await pending.close();
+    } catch {
+      // already closed or failed, nothing to clean up
+    }
+    pending = null;
+  }
   pending = await check();
   if (!pending) return null;
   return { version: pending.version, notes: pending.body ?? "" };

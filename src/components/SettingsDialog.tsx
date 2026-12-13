@@ -33,6 +33,7 @@ export function SettingsDialog() {
   const updateProgress = useMail((s) => s.updateProgress);
   const updateError = useMail((s) => s.updateError);
   const checkUpdate = useMail((s) => s.checkUpdate);
+  const downloadUpdate = useMail((s) => s.downloadUpdate);
   const installUpdate = useMail((s) => s.installUpdate);
 
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -161,6 +162,11 @@ export function SettingsDialog() {
               {updateStatus === "ready" ? (
                 <button className="btn primary" onClick={() => void installUpdate()}>
                   Установить
+                </button>
+              ) : updateStatus === "available" ? (
+                <button className="btn primary" onClick={() => void downloadUpdate()}>
+                  <Icon name="refresh" size={12} />
+                  Скачать
                 </button>
               ) : (
                 <button
