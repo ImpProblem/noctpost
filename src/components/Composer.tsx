@@ -73,6 +73,7 @@ export function Composer() {
         data-tip="Развернуть письмо"
         onClick={() => setMinimized(false)}
         onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             setMinimized(false);

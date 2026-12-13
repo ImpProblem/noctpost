@@ -1448,6 +1448,44 @@ impl Store {
     pub fn add_oauth_account(&self, name: &str, email: &str) -> Result<Account> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
+
+        // Reconnecting Google must refresh the existing row, not add a second
+        // Gmail account with the same address.
+        let existing: Option<(String, String)> = tx
+            .query_row(
+                "SELECT id, color FROM accounts WHERE provider = 'gmail' AND lower(email) = lower(?1)",
+                params![email],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, color)) = existing {
+            tx.execute(
+                "UPDATE accounts SET name = ?2, username = ?3 WHERE id = ?1",
+                params![id, name, email],
+            )?;
+            let last_sync_at: i64 = tx.query_row(
+                "SELECT last_sync_at FROM accounts WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )?;
+            tx.commit()?;
+            return Ok(Account {
+                id,
+                name: name.to_string(),
+                provider: "gmail".to_string(),
+                email: email.to_string(),
+                color,
+                username: email.to_string(),
+                imap_host: String::new(),
+                imap_port: 993,
+                imap_security: "tls".to_string(),
+                smtp_host: String::new(),
+                smtp_port: 465,
+                smtp_security: "tls".to_string(),
+                last_sync_at,
+            });
+        }
+
         for demo_id in DEMO_ACCOUNT_IDS {
             tx.execute("DELETE FROM accounts WHERE id = ?1", params![demo_id])?;
         }

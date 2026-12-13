@@ -38,6 +38,7 @@ export function SettingsDialog() {
   const accounts = useMail((s) => s.accounts);
   const removeAccount = useMail((s) => s.removeAccount);
   const setAccountPassword = useMail((s) => s.setAccountPassword);
+  const reconnectGmail = useMail((s) => s.reconnectGmail);
   const importDevSecrets = useMail((s) => s.importDevSecrets);
   const sync = useMail((s) => s.sync);
   const notificationsEnabled = useMail((s) => s.notificationsEnabled);
@@ -56,6 +57,7 @@ export function SettingsDialog() {
   const [passwordValue, setPasswordValue] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordBusy, setPasswordBusy] = useState(false);
+  const [gmailBusy, setGmailBusy] = useState(false);
 
   const savePassword = async () => {
     if (!passwordAccount || !passwordValue.trim() || passwordBusy) return;
@@ -138,6 +140,22 @@ export function SettingsDialog() {
                         }}
                       >
                         <Icon name="key" size={14} />
+                      </button>
+                    )}
+                    {isTauri && account.provider === "gmail" && (
+                      <button
+                        className="icon-btn"
+                        data-tip="Переподключить Google"
+                        disabled={gmailBusy}
+                        onClick={async () => {
+                          setGmailBusy(true);
+                          await reconnectGmail();
+                          setGmailBusy(false);
+                        }}
+                      >
+                        <span className={gmailBusy ? "spin" : ""}>
+                          <Icon name="refresh" size={14} />
+                        </span>
                       </button>
                     )}
                     <button
