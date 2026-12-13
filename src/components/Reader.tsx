@@ -142,7 +142,10 @@ export function Reader() {
             <h1 className="subject">{thread.subject}</h1>
             <div className="reader-meta">
               {account && (
-                <span className="account-chip">
+                <span
+                  className="account-chip"
+                  data-tip={`Почта: ${account.name} · ${account.email}`}
+                >
                   <span className="d" style={{ background: account.color }} />
                   {account.name}
                 </span>
