@@ -9,9 +9,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
-use base64::engine::general_purpose::{
-    STANDARD_NO_PAD, URL_SAFE_NO_PAD,
-};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use noct_core::{Account, FolderKind, OutgoingMessage, Store, SyncReport};
 use serde::de::DeserializeOwned;
@@ -468,12 +466,15 @@ fn trash_messages(tokens: &mut Tokens, ids: &[String]) -> Result<()> {
 
 fn untrash_messages(tokens: &mut Tokens, ids: &[String]) -> Result<()> {
     for id in ids {
-        let _: serde_json::Value = api(
+        // Untrashing a message that is not in the trash answers 400; undo must
+        // still put it back into the inbox afterwards.
+        let result: Result<serde_json::Value> = api(
             tokens,
             reqwest::Method::POST,
             &format!("/messages/{id}/untrash"),
             None,
-        )?;
+        );
+        let _ = result;
     }
     Ok(())
 }

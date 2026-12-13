@@ -551,7 +551,13 @@ pub fn ingest_raw(
         }
         incoming.remote_id = Some(remote.to_string());
     }
-    store.upsert_incoming(&incoming).ok()
+    let thread_id = store.upsert_incoming(&incoming).ok();
+    if starred {
+        if let Some(thread_id) = &thread_id {
+            let _ = store.set_thread_starred(thread_id, true);
+        }
+    }
+    thread_id
 }
 
 pub fn wait_for_change(account: &Account, password: &str) -> Result<()> {
@@ -617,4 +623,41 @@ pub fn set_flagged(
     session.uid_store(&set, operation)?;
     session.logout().ok();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::FolderKind;
+
+    #[test]
+    fn gmail_ingest_applies_starred_and_thread_key() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store
+            .add_oauth_account("Gmail", "me@example.com")
+            .unwrap();
+        let folder = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        let raw = b"From: Ann <ann@example.com>\r\nSubject: Hi\r\nDate: Wed, 10 Dec 2026 10:00:00 +0000\r\nMessage-ID: <x@y>\r\n\r\nHello\r\n";
+
+        let thread_id = ingest_raw(
+            &store,
+            &account.id,
+            &folder,
+            "GMAIL",
+            0,
+            false,
+            true,
+            Some("gmail-thread-1"),
+            Some("gmail-msg-1"),
+            raw,
+        )
+        .expect("ingested");
+
+        let detail = store.get_thread(&thread_id).unwrap().unwrap();
+        assert!(detail.thread.starred);
+        assert_eq!(detail.messages.len(), 1);
+        assert_eq!(detail.messages[0].subject, "Hi");
+    }
 }

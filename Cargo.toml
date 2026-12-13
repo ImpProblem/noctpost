@@ -15,7 +15,6 @@ rusqlite = { version = "0.44.0", features = ["bundled", "functions"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 anyhow = "1.0.105"
-thiserror = "2.0.21"
 imap = "2.4.1"
 native-tls = "0.2.14"
 mail-parser = "1.0.4"
