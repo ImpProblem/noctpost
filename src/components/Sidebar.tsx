@@ -239,12 +239,12 @@ export function Sidebar() {
             <Icon name="refresh" size={16} />
           </span>
         </button>
-        <button className="collapsed-item" data-tip="Настройки" onClick={openSettings}>
-          <Icon name="settings" size={16} />
-        </button>
         <div className="collapsed-version">
           <UpdateChip />
         </div>
+        <button className="collapsed-item" data-tip="Настройки" onClick={openSettings}>
+          <Icon name="settings" size={16} />
+        </button>
       </aside>
     );
   }
@@ -301,12 +301,7 @@ export function Sidebar() {
               </span>
               <span>Обновить</span>
             </button>
-            <button className="side-action" data-tip="Настройки" onClick={openSettings}>
-              <Icon name="settings" size={12} />
-              <span>Настройки</span>
-            </button>
           </div>
-
           {tab === "mail" && (
             <div className="side-toggle-row">
               <DoneToggle />
@@ -470,6 +465,13 @@ export function Sidebar() {
           </div>
         </div>
       )}
+
+      <div className="side-footer">
+        <button className="side-item" data-tip="Настройки" onClick={openSettings}>
+          <Icon name="settings" size={15} className="side-icon" />
+          <span>Настройки</span>
+        </button>
+      </div>
     </aside>
   );
 }

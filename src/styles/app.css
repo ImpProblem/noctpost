@@ -765,6 +765,16 @@ html.platform-mac .sidebar.collapsed {
   text-align: center;
 }
 
+.side-footer {
+  flex: none;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.side-footer .side-item {
+  height: 32px;
+}
+
 /* ------------------------------------------------------------ contacts pane */
 
 .contacts-pane {
