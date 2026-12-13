@@ -720,6 +720,9 @@ export const useMail = create<MailState>((set, get) => {
 
     openComposer: async (mode, threadId, prefill) => {
       const seq = ++composeSeq;
+      // A new draft always opens expanded, even if the previous one was
+      // minimized into the corner card.
+      if (get().composerMinimized) set({ composerMinimized: false });
       const state = get();
 
       // A draft left open when the app quit is restored on the next "new
@@ -830,7 +833,7 @@ export const useMail = create<MailState>((set, get) => {
 
       const to = splitAddresses(draft.to);
       if (to.length === 0) {
-        set({ composer: { ...draft, error: "Укажите получателя" } });
+        set({ composer: { ...draft, error: "Укажите получателя" }, composerMinimized: false });
         return;
       }
 
@@ -858,7 +861,7 @@ export const useMail = create<MailState>((set, get) => {
         } catch (error) {
           const restored = { ...snapshot, sending: false, error: String(error) };
           persistDraft(restored);
-          set({ composer: restored });
+          set({ composer: restored, composerMinimized: false });
           get().pushToast("Не отправлено: проверьте ошибку в письме");
         }
       };
@@ -1169,8 +1172,9 @@ export const useMail = create<MailState>((set, get) => {
         await new Promise((resolve) => window.setTimeout(resolve, archiveDelay()));
         try {
           await api.moveThreads(ids, "archive");
-        } finally {
+        } catch (error) {
           set({ archivingIds: [] });
+          throw error;
         }
         undo = pushUndo("archive", ids, {}, flagSnapshot);
       } else if (action === "trash") {
@@ -1196,6 +1200,7 @@ export const useMail = create<MailState>((set, get) => {
         ...(activeRemoved ? { selectedId: null, detail: null } : {}),
       });
       await get().reload();
+      set({ archivingIds: [] });
 
       if (activeRemoved) {
         const next =
@@ -1307,11 +1312,13 @@ export const useMail = create<MailState>((set, get) => {
       await new Promise((resolve) => window.setTimeout(resolve, archiveDelay()));
       try {
         await api.moveThread(id, "archive");
-      } finally {
+      } catch (error) {
         set({ archivingIds: [] });
+        throw error;
       }
       set({ selection: [], selectionAnchor: null });
       await get().reload();
+      set({ archivingIds: [] });
       if (get().openTabs.includes(id)) {
         await get().closeTab(id);
         if (!get().selectedId) await get().select(neighbour?.id ?? null);
