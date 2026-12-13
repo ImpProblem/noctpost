@@ -3444,6 +3444,10 @@ body.resizing iframe {
   transform: translateX(-50%);
 }
 
+.fast-tip.top {
+  transform: translate(-50%, -100%);
+}
+
 .fast-tip.right {
   transform: translateY(-50%);
 }

@@ -4,7 +4,7 @@ interface Tip {
   text: string;
   x: number;
   y: number;
-  side: "right" | "bottom";
+  side: "right" | "bottom" | "top";
 }
 
 const DELAY_MS = 700;
@@ -32,13 +32,30 @@ export function TooltipLayer() {
         const text = element.dataset.tip?.trim();
         if (!text) return;
         const rect = element.getBoundingClientRect();
-        const side = rect.left < 90 ? "right" : "bottom";
-        setTip({
-          text,
-          x: side === "right" ? rect.right + 8 : rect.left + rect.width / 2,
-          y: side === "right" ? rect.top + rect.height / 2 : rect.bottom + 8,
-          side,
-        });
+        const width = Math.min(280, Math.max(60, text.length * 6.2 + 16));
+        const height = 26;
+        const below = rect.bottom + 8 + height <= window.innerHeight - 8;
+        const side: Tip["side"] =
+          rect.left < 90 ? "right" : below ? "bottom" : "top";
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const x =
+          side === "right"
+            ? rect.right + 8
+            : Math.min(
+                window.innerWidth - width / 2 - 8,
+                Math.max(width / 2 + 8, centerX),
+              );
+        const y =
+          side === "right"
+            ? Math.min(
+                window.innerHeight - height / 2 - 8,
+                Math.max(height / 2 + 8, centerY),
+              )
+            : side === "bottom"
+              ? rect.bottom + 8
+              : rect.top - 8;
+        setTip({ text, x, y, side });
       }, DELAY_MS);
     };
 

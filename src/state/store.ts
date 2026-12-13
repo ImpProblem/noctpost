@@ -954,11 +954,13 @@ export const useMail = create<MailState>((set, get) => {
       let tabs = state.openTabs;
       if (!tabs.includes(id)) {
         // Clicking a thread either fills the active tab or, with no active
-        // tab, opens the first one. ⌘T is the explicit "new tab" path.
+        // tab, reuses the first one. ⌘T is the explicit "new tab" path.
         if (state.selectedId && tabs.includes(state.selectedId)) {
           tabs = tabs.map((tab) => (tab === state.selectedId ? id : tab));
+        } else if (tabs.length > 0) {
+          tabs = [id, ...tabs.slice(1)];
         } else {
-          tabs = [...tabs, id];
+          tabs = [id];
         }
       }
       const title =
