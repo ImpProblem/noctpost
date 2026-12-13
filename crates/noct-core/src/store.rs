@@ -1275,6 +1275,16 @@ impl Store {
         Ok(())
     }
 
+    /// Restore the exact local flags an undo needs (archived stays archived).
+    pub fn set_thread_flags(&self, thread_id: &str, archived: bool, trashed: bool) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE threads SET archived = ?2, trashed = ?3 WHERE id = ?1",
+            params![thread_id, archived as i64, trashed as i64],
+        )?;
+        Ok(())
+    }
+
     pub fn set_thread_starred(&self, thread_id: &str, starred: bool) -> Result<()> {
         let conn = self.lock();
         conn.execute(

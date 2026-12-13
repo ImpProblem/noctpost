@@ -35,6 +35,7 @@ export function SettingsDialog() {
   const close = useMail((s) => s.closeSettings);
   const accounts = useMail((s) => s.accounts);
   const removeAccount = useMail((s) => s.removeAccount);
+  const setAccountPassword = useMail((s) => s.setAccountPassword);
   const importDevSecrets = useMail((s) => s.importDevSecrets);
   const sync = useMail((s) => s.sync);
   const notificationsEnabled = useMail((s) => s.notificationsEnabled);
@@ -49,6 +50,24 @@ export function SettingsDialog() {
 
   const [confirming, setConfirming] = useState<string | null>(null);
   const [tab, setTab] = useState<SettingsTab>("accounts");
+  const [passwordAccount, setPasswordAccount] = useState<string | null>(null);
+  const [passwordValue, setPasswordValue] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+
+  const savePassword = async () => {
+    if (!passwordAccount || !passwordValue.trim() || passwordBusy) return;
+    setPasswordBusy(true);
+    setPasswordError(null);
+    const error = await setAccountPassword(passwordAccount, passwordValue);
+    setPasswordBusy(false);
+    if (error) {
+      setPasswordError(error);
+      return;
+    }
+    setPasswordAccount(null);
+    setPasswordValue("");
+  };
 
   if (!open) return null;
 
@@ -98,27 +117,82 @@ export function SettingsDialog() {
               )}
 
               {accounts.map((account) => (
-                <div className="settings-account" key={account.id}>
-                  <span className="side-account-dot" style={{ background: account.color }} />
-                  <div className="settings-account-text">
-                    <div className="settings-account-name">{account.name}</div>
-                    <div className="settings-account-email">{account.email}</div>
+                <div key={account.id}>
+                  <div className="settings-account">
+                    <span className="side-account-dot" style={{ background: account.color }} />
+                    <div className="settings-account-text">
+                      <div className="settings-account-name">{account.name}</div>
+                      <div className="settings-account-email">{account.email}</div>
+                    </div>
+                    <span className="settings-account-provider">{account.provider}</span>
+                    {account.provider !== "gmail" && (
+                      <button
+                        className="icon-btn"
+                        data-tip="Задать или сменить пароль"
+                        onClick={() => {
+                          setPasswordAccount(account.id);
+                          setPasswordValue("");
+                          setPasswordError(null);
+                        }}
+                      >
+                        <Icon name="key" size={14} />
+                      </button>
+                    )}
+                    <button
+                      className="icon-btn"
+                      data-tip="Удалить аккаунт"
+                      onClick={() => {
+                        if (confirming === account.id) {
+                          void removeAccount(account.id);
+                          setConfirming(null);
+                        } else {
+                          setConfirming(account.id);
+                        }
+                      }}
+                    >
+                      <Icon name={confirming === account.id ? "check" : "trash"} size={14} />
+                    </button>
                   </div>
-                  <span className="settings-account-provider">{account.provider}</span>
-                  <button
-                    className="icon-btn"
-                    data-tip="Удалить аккаунт"
-                    onClick={() => {
-                      if (confirming === account.id) {
-                        void removeAccount(account.id);
-                        setConfirming(null);
-                      } else {
-                        setConfirming(account.id);
-                      }
-                    }}
-                  >
-                    <Icon name={confirming === account.id ? "check" : "trash"} size={14} />
-                  </button>
+
+                  {passwordAccount === account.id && (
+                    <>
+                      <div className="settings-password">
+                        <input
+                          type="password"
+                          autoFocus
+                          value={passwordValue}
+                          placeholder={`Пароль для ${account.email}`}
+                          onChange={(event) => setPasswordValue(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") void savePassword();
+                            if (event.key === "Escape") {
+                              setPasswordAccount(null);
+                              setPasswordError(null);
+                            }
+                          }}
+                        />
+                        <button
+                          className="btn primary"
+                          disabled={!passwordValue.trim() || passwordBusy}
+                          onClick={() => void savePassword()}
+                        >
+                          {passwordBusy ? "Проверяем…" : "Сохранить"}
+                        </button>
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            setPasswordAccount(null);
+                            setPasswordError(null);
+                          }}
+                        >
+                          Отмена
+                        </button>
+                      </div>
+                      {passwordError && (
+                        <div className="dialog-error settings-password-error">{passwordError}</div>
+                      )}
+                    </>
+                  )}
                 </div>
               ))}
 

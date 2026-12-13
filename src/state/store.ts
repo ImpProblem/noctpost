@@ -88,6 +88,7 @@ interface MailState {
   openSettings: () => void;
   closeSettings: () => void;
   removeAccount: (id: string) => Promise<void>;
+  setAccountPassword: (id: string, password: string) => Promise<string | null>;
   rules: Rule[];
   rulesOpen: boolean;
   openRules: () => Promise<void>;
@@ -183,6 +184,8 @@ interface UndoEntry {
   threadIds: string[];
   /// For read/star: previous per-thread value (wasUnread / wasStarred).
   previous: Record<string, boolean>;
+  /// For archive/trash: the exact flags to put back on undo.
+  flags: Record<string, { archived: boolean; trashed: boolean }>;
   expiresAt: number;
 }
 
@@ -292,6 +295,7 @@ export const useMail = create<MailState>((set, get) => {
     kind: UndoKind,
     threadIds: string[],
     previous: Record<string, boolean> = {},
+    flags: Record<string, { archived: boolean; trashed: boolean }> = {},
   ): UndoEntry => {
     const now = Date.now();
     undoStack = undoStack.filter((entry) => entry.expiresAt > now);
@@ -300,6 +304,7 @@ export const useMail = create<MailState>((set, get) => {
       kind,
       threadIds,
       previous,
+      flags,
       expiresAt: now + UNDO_TTL_MS,
     };
     undoStack.push(entry);
@@ -315,7 +320,17 @@ export const useMail = create<MailState>((set, get) => {
 
     try {
       if (entry.kind === "archive" || entry.kind === "trash") {
-        await api.restoreThreads(entry.threadIds);
+        if (Object.keys(entry.flags).length > 0) {
+          await api.restoreThreadsExact(
+            Object.entries(entry.flags).map(([threadId, flags]) => ({
+              threadId,
+              archived: flags.archived,
+              trashed: flags.trashed,
+            })),
+          );
+        } else {
+          await api.restoreThreads(entry.threadIds);
+        }
       } else if (entry.kind === "read") {
         const groups = new Map<boolean, string[]>();
         for (const [id, wasUnread] of Object.entries(entry.previous)) {
@@ -485,6 +500,10 @@ export const useMail = create<MailState>((set, get) => {
       const threads = get().threads;
       const index = threads.findIndex((t) => t.id === id);
       const neighbour = threads[index + 1] ?? threads[index - 1] ?? null;
+      const current = threads.find((t) => t.id === id);
+      const flags = {
+        [id]: { archived: current?.archived ?? false, trashed: current?.trashed ?? false },
+      };
       await api.moveThread(id, "trash");
       set({ selection: [], selectionAnchor: null });
       await get().reload();
@@ -494,7 +513,7 @@ export const useMail = create<MailState>((set, get) => {
       } else if (get().selectedId === id) {
         await get().select(neighbour?.id ?? null);
       }
-      const undo = pushUndo("trash", [id]);
+      const undo = pushUndo("trash", [id], {}, flags);
       get().pushToastAction("В корзине", "Отменить", () => void undoEntry(undo));
     },
 
@@ -641,6 +660,17 @@ export const useMail = create<MailState>((set, get) => {
         await state.select(state.threads[0]?.id ?? null);
       }
       get().pushToast("Аккаунт удалён");
+    },
+
+    setAccountPassword: async (id, password) => {
+      try {
+        await api.setAccountPassword(id, password);
+        get().pushToast("Пароль сохранён");
+        void get().syncAccount(id);
+        return null;
+      } catch (error) {
+        return syncErrorText(String(error));
+      }
     },
 
     openRules: async () => {
@@ -891,13 +921,12 @@ export const useMail = create<MailState>((set, get) => {
         workspaceTab: "mail",
         view,
         accountId,
-        detail: null,
-        selectedId: null,
         selection: [],
         selectionAnchor: null,
       });
       const threads = await loadThreads();
       if (threads[0]) await selectSingle(threads[0].id);
+      else set({ selectedId: null, detail: null });
     },
 
     setFilters: async (patch) => {
@@ -1095,6 +1124,16 @@ export const useMail = create<MailState>((set, get) => {
 
       const count = ids.length;
       const threads = get().threads;
+      const flagSnapshot: Record<string, { archived: boolean; trashed: boolean }> = {};
+      if (action === "archive" || action === "trash") {
+        for (const id of ids) {
+          const thread = threads.find((item) => item.id === id);
+          flagSnapshot[id] = {
+            archived: thread?.archived ?? false,
+            trashed: thread?.trashed ?? false,
+          };
+        }
+      }
       let undo: UndoEntry | null = null;
 
       if (action === "read" || action === "unread") {
@@ -1119,10 +1158,10 @@ export const useMail = create<MailState>((set, get) => {
         } finally {
           set({ archivingIds: [] });
         }
-        undo = pushUndo("archive", ids);
+        undo = pushUndo("archive", ids, {}, flagSnapshot);
       } else if (action === "trash") {
         await api.moveThreads(ids, "trash");
-        undo = pushUndo("trash", ids);
+        undo = pushUndo("trash", ids, {}, flagSnapshot);
       }
 
       const active = get().selectedId;
@@ -1239,6 +1278,10 @@ export const useMail = create<MailState>((set, get) => {
       const threads = get().threads;
       const index = threads.findIndex((t) => t.id === id);
       const neighbour = threads[index + 1] ?? threads[index - 1] ?? null;
+      const current = threads.find((t) => t.id === id);
+      const flags = {
+        [id]: { archived: current?.archived ?? false, trashed: current?.trashed ?? false },
+      };
       set({ archivingIds: [id] });
       await new Promise((resolve) => window.setTimeout(resolve, archiveDelay()));
       try {
@@ -1254,7 +1297,7 @@ export const useMail = create<MailState>((set, get) => {
       } else if (get().selectedId === id) {
         await get().select(neighbour?.id ?? null);
       }
-      const undo = pushUndo("archive", [id]);
+      const undo = pushUndo("archive", [id], {}, flags);
       get().pushToastAction("В архиве", "Отменить", () => void undoEntry(undo));
     },
 

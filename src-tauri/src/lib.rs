@@ -125,44 +125,115 @@ fn secret_entry(email: &str) -> Result<keyring::Entry, String> {
 /// Best-effort: mirror the local read state to the server so other clients
 /// (and the next sync) agree with us.
 
-/// True when the threads belong to a Gmail account.
-fn gmail_account_for(store: &Store, thread_ids: &[String]) -> Result<Option<Account>, ()> {
+/// Every Gmail account touched by the threads, without duplicates.
+fn gmail_accounts_for(store: &Store, thread_ids: &[String]) -> Result<Vec<Account>, ()> {
     let refs = store.message_refs(thread_ids).map_err(|_| ())?;
+    let mut seen = std::collections::HashSet::new();
+    let mut accounts = Vec::new();
     for (account_id, _, _, _) in refs {
+        if !seen.insert(account_id.clone()) {
+            continue;
+        }
         if let Ok(Some(account)) = store.get_account(&account_id) {
             if account.provider == "gmail" {
-                return Ok(Some(account));
+                accounts.push(account);
             }
         }
     }
-    Ok(None)
+    Ok(accounts)
+}
+
+/// Mirror archive/trash/inbox moves to every affected Gmail account.
+fn push_move(store: Arc<Store>, thread_ids: Vec<String>, kind: String) {
+    std::thread::spawn(move || {
+        let Ok(accounts) = gmail_accounts_for(&store, &thread_ids) else {
+            return;
+        };
+        for account in accounts {
+            let _ = match kind.as_str() {
+                "archive" => gmail::archive(&store, &account, &thread_ids),
+                "trash" => gmail::trash(&store, &account, &thread_ids),
+                "inbox" => gmail::unarchive(&store, &account, &thread_ids),
+                _ => Ok(()),
+            };
+        }
+    });
+}
+
+/// Mirror an undo to every affected Gmail account.
+fn push_restore(store: Arc<Store>, thread_ids: Vec<String>) {
+    std::thread::spawn(move || {
+        let Ok(accounts) = gmail_accounts_for(&store, &thread_ids) else {
+            return;
+        };
+        for account in accounts {
+            let _ = gmail::restore(&store, &account, &thread_ids);
+        }
+    });
+}
+
+/// Restore each thread to the archived/trashed combination it had before undo.
+fn push_restore_flags(store: Arc<Store>, states: Vec<(String, bool, bool)>) {
+    std::thread::spawn(move || {
+        for (thread_id, archived, trashed) in states {
+            let ids = vec![thread_id];
+            let Ok(accounts) = gmail_accounts_for(&store, &ids) else {
+                continue;
+            };
+            for account in accounts {
+                if trashed {
+                    let _ = gmail::trash(&store, &account, &ids);
+                } else {
+                    let _ = gmail::untrash(&store, &account, &ids);
+                    if archived {
+                        let _ = gmail::archive(&store, &account, &ids);
+                    } else {
+                        let _ = gmail::unarchive(&store, &account, &ids);
+                    }
+                }
+            }
+        }
+    });
 }
 
 fn push_flags(store: Arc<Store>, thread_ids: Vec<String>, kind: FlagKind, value: bool) {
     std::thread::spawn(move || {
-        if let Ok(Some(account)) = gmail_account_for(&store, &thread_ids) {
-            let (add, remove): (&[&str], &[&str]) = match (kind, value) {
-                (FlagKind::Seen, true) => (&[], &["UNREAD"]),
-                (FlagKind::Seen, false) => (&["UNREAD"], &[]),
-                (FlagKind::Flagged, true) => (&["STARRED"], &[]),
-                (FlagKind::Flagged, false) => (&[], &["STARRED"]),
-            };
-            let _ = gmail::set_labels(&store, &account, &thread_ids, add, remove);
-            return;
-        }
-
         let refs = match store.message_refs(&thread_ids) {
             Ok(refs) => refs,
             Err(_) => return,
         };
+
+        let mut gmail_accounts = std::collections::HashSet::new();
         let mut groups: std::collections::HashMap<(String, String), Vec<u32>> =
             std::collections::HashMap::new();
         for (account_id, mailbox, uid, _remote) in refs {
-            groups
-                .entry((account_id, mailbox))
-                .or_default()
-                .push(uid as u32);
+            match store.get_account(&account_id) {
+                Ok(Some(account)) if account.provider == "gmail" => {
+                    gmail_accounts.insert(account_id);
+                }
+                Ok(Some(_)) => {
+                    groups
+                        .entry((account_id, mailbox))
+                        .or_default()
+                        .push(uid as u32);
+                }
+                _ => {}
+            }
         }
+
+        let (add, remove): (&[&str], &[&str]) = match (kind, value) {
+            (FlagKind::Seen, true) => (&[], &["UNREAD"]),
+            (FlagKind::Seen, false) => (&["UNREAD"], &[]),
+            (FlagKind::Flagged, true) => (&["STARRED"], &[]),
+            (FlagKind::Flagged, false) => (&[], &["STARRED"]),
+        };
+        for account_id in gmail_accounts {
+            let Ok(Some(account)) = store.get_account(&account_id) else {
+                continue;
+            };
+            let _ = gmail::set_labels(&store, &account, &thread_ids, add, remove);
+        }
+
         for ((account_id, mailbox), uids) in groups {
             let Ok(Some(account)) = store.get_account(&account_id) else {
                 continue;
@@ -171,7 +242,9 @@ fn push_flags(store: Arc<Store>, thread_ids: Vec<String>, kind: FlagKind, value:
                 continue;
             };
             let _ = match kind {
-                FlagKind::Seen => noct_core::mail::set_seen(&account, &password, &mailbox, &uids, value),
+                FlagKind::Seen => {
+                    noct_core::mail::set_seen(&account, &password, &mailbox, &uids, value)
+                }
                 FlagKind::Flagged => {
                     noct_core::mail::set_flagged(&account, &password, &mailbox, &uids, value)
                 }
@@ -271,20 +344,7 @@ async fn move_threads(
         .store
         .move_threads(&thread_ids, &target_kind)
         .map_err(err)?;
-
-    let store = state.store.clone();
-    let ids = thread_ids.clone();
-    let kind = target_kind.clone();
-    std::thread::spawn(move || {
-        if let Ok(Some(account)) = gmail_account_for(&store, &ids) {
-            let _ = match kind.as_str() {
-                "archive" => gmail::archive(&store, &account, &ids),
-                "trash" => gmail::trash(&store, &account, &ids),
-                "inbox" => gmail::unarchive(&store, &account, &ids),
-                _ => Ok(()),
-            };
-        }
-    });
+    push_move(state.store.clone(), thread_ids, target_kind);
     Ok(())
 }
 
@@ -310,7 +370,14 @@ async fn unsnooze_threads(
 
 #[tauri::command]
 async fn toggle_star(state: State<'_, AppState>, thread_id: String) -> Result<bool, String> {
-    state.store.toggle_star(&thread_id).map_err(err)
+    let starred = state.store.toggle_star(&thread_id).map_err(err)?;
+    push_flags(
+        state.store.clone(),
+        vec![thread_id],
+        FlagKind::Flagged,
+        starred,
+    );
+    Ok(starred)
 }
 
 #[tauri::command]
@@ -322,7 +389,9 @@ async fn move_thread(
     state
         .store
         .move_thread(&thread_id, &target_kind)
-        .map_err(err)
+        .map_err(err)?;
+    push_move(state.store.clone(), vec![thread_id], target_kind);
+    Ok(())
 }
 
 #[tauri::command]
@@ -347,6 +416,40 @@ async fn add_account(
     let account = store.add_account(&input).map_err(err)?;
     remember_password(&account.email, &input.password)?;
     Ok(account)
+}
+
+#[tauri::command]
+async fn set_account_password(
+    state: State<'_, AppState>,
+    account_id: String,
+    password: String,
+) -> Result<(), String> {
+    let account = state
+        .store
+        .get_account(&account_id)
+        .map_err(err)?
+        .ok_or_else(|| "аккаунт не найден".to_string())?;
+    if account.provider == "gmail" {
+        return Err("Gmail подключается через OAuth, пароль не нужен".to_string());
+    }
+    let probe = NewAccount {
+        name: account.name.clone(),
+        email: account.email.clone(),
+        password: password.clone(),
+        username: Some(account.username.clone()),
+        imap_host: account.imap_host.clone(),
+        imap_port: account.imap_port,
+        imap_security: account.imap_security.clone(),
+        smtp_host: account.smtp_host.clone(),
+        smtp_port: account.smtp_port,
+        smtp_security: account.smtp_security.clone(),
+    };
+    tauri::async_runtime::spawn_blocking(move || noct_core::mail::verify_login(&probe))
+        .await
+        .map_err(err)?
+        .map_err(|e| format!("IMAP: {e}"))?;
+    remember_password(&account.email, &password)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -682,14 +785,32 @@ async fn restore_threads(
         .store
         .restore_threads(&thread_ids)
         .map_err(err)?;
+    push_restore(state.store.clone(), thread_ids);
+    Ok(())
+}
 
-    let store = state.store.clone();
-    let ids = thread_ids.clone();
-    std::thread::spawn(move || {
-        if let Ok(Some(account)) = gmail_account_for(&store, &ids) {
-            let _ = gmail::restore(&store, &account, &ids);
-        }
-    });
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThreadFlags {
+    thread_id: String,
+    archived: bool,
+    trashed: bool,
+}
+
+#[tauri::command]
+async fn restore_threads_exact(
+    state: State<'_, AppState>,
+    states: Vec<ThreadFlags>,
+) -> Result<(), String> {
+    let mut flags = Vec::with_capacity(states.len());
+    for item in &states {
+        state
+            .store
+            .set_thread_flags(&item.thread_id, item.archived, item.trashed)
+            .map_err(err)?;
+        flags.push((item.thread_id.clone(), item.archived, item.trashed));
+    }
+    push_restore_flags(state.store.clone(), flags);
     Ok(())
 }
 
@@ -807,11 +928,13 @@ pub fn run() {
             move_thread,
             unread_total,
             add_account,
+            set_account_password,
             remove_account,
             suggest_people,
             list_contact_messages,
             gmail_auth,
             restore_threads,
+            restore_threads_exact,
             sync_all,
             sync_account,
             import_dev_secrets,

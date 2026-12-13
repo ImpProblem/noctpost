@@ -42,6 +42,9 @@ export const api = {
   moveThreads: (threadIds: string[], targetKind: string) =>
     call<null>("move_threads", { threadIds, targetKind }),
   restoreThreads: (threadIds: string[]) => call<null>("restore_threads", { threadIds }),
+  restoreThreadsExact: (
+    states: Array<{ threadId: string; archived: boolean; trashed: boolean }>,
+  ) => call<null>("restore_threads_exact", { states }),
   snoozeThreads: (threadIds: string[], until: number) =>
     call<null>("snooze_threads", { threadIds, until }),
   unsnoozeThreads: (threadIds: string[]) => call<null>("unsnooze_threads", { threadIds }),
@@ -59,6 +62,8 @@ export const api = {
   deleteRule: (ruleId: string) => call<null>("delete_rule", { ruleId }),
   unreadTotal: () => call<number>("unread_total"),
   addAccount: (input: NewAccountInput) => call<Account>("add_account", { input }),
+  setAccountPassword: (accountId: string, password: string) =>
+    call<null>("set_account_password", { accountId, password }),
   gmailAuth: () => call<Account>("gmail_auth"),
   removeAccount: (accountId: string) => call<null>("remove_account", { accountId }),
   syncAll: () => call<SyncReport[]>("sync_all"),

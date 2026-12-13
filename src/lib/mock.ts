@@ -357,6 +357,22 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       result = null;
       break;
     }
+    case "restore_threads_exact": {
+      for (const state of a.states as Array<{
+        threadId: string;
+        archived: boolean;
+        trashed: boolean;
+      }>) {
+        const current = threadOverrides.get(state.threadId) ?? {};
+        threadOverrides.set(state.threadId, {
+          ...current,
+          archived: state.archived,
+          trashed: state.trashed,
+        });
+      }
+      result = null;
+      break;
+    }
     case "snooze_threads":
       for (const id of a.threadIds as string[]) snoozeMap.set(id, a.until as number);
       result = null;
@@ -525,6 +541,9 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       result = account;
       break;
     }
+    case "set_account_password":
+      result = null;
+      break;
     case "sync_all":
       result = [];
       break;
