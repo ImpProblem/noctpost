@@ -99,7 +99,7 @@ export function Reader() {
           <Icon name="forward" size={15} />
         </button>
 
-        <div className="spacer" />
+        <div className="spacer" data-tauri-drag-region />
 
         <button
           className={`action icon-only${thread.starred ? " primary" : ""}`}
