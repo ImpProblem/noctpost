@@ -165,6 +165,13 @@ export default function App() {
   return (
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
       <div className="window-drag" data-tauri-drag-region aria-hidden="true" />
+      {!isTauri && (
+        <div className="traffic-preview" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
+      )}
       <div className="workspace">
         <Sidebar />
         {workspaceTab === "contacts" ? (
