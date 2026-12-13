@@ -251,20 +251,29 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="side-top">
-        <div className="side-tabs" data-tauri-drag-region>
+        <div className="side-tabs-row">
           <button
-            className={`side-tab${tab === "mail" ? " active" : ""}`}
-            onClick={() => setTab("mail")}
+            className="icon-btn side-collapse"
+            data-tip="Свернуть сайдбар"
+            onClick={toggleSidebar}
           >
-            Почта
-            {unreadTotal > 0 && <span className="side-tab-count">{unreadTotal}</span>}
+            <Icon name="panel" size={15} />
           </button>
-          <button
-            className={`side-tab${tab === "contacts" ? " active" : ""}`}
-            onClick={() => setTab("contacts")}
-          >
-            Контакты
-          </button>
+          <div className="side-tabs" data-tauri-drag-region>
+            <button
+              className={`side-tab${tab === "mail" ? " active" : ""}`}
+              onClick={() => setTab("mail")}
+            >
+              Почта
+              {unreadTotal > 0 && <span className="side-tab-count">{unreadTotal}</span>}
+            </button>
+            <button
+              className={`side-tab${tab === "contacts" ? " active" : ""}`}
+              onClick={() => setTab("contacts")}
+            >
+              Контакты
+            </button>
+          </div>
         </div>
 
         <div className="side-search-row">
@@ -277,13 +286,6 @@ export function Sidebar() {
               <Icon name="search" size={14} />
               <span>Поиск</span>
               <kbd>⌘K</kbd>
-            </button>
-            <button
-              className="icon-btn side-collapse"
-              data-tip="Свернуть сайдбар"
-              onClick={toggleSidebar}
-            >
-              <Icon name="panel" size={15} />
             </button>
           </div>
 

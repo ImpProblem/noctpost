@@ -48,9 +48,11 @@ export function Reader() {
 
   const { thread, messages } = detail;
   const account = accounts.find((a) => a.id === thread.accountId);
-  const people = messages.flatMap((m) => [m.from, ...m.to]);
+  const people = messages.flatMap((m) => [
+    m.from,
+    ...m.to.filter((person) => person.email.trim()),
+  ]);
   const latest = messages[messages.length - 1];
-  const ownEmails = new Set(accounts.map((a) => a.email));
 
   const saveAttachment = async (attachment: Attachment) => {
     if (!isTauri) {
@@ -67,10 +69,11 @@ export function Reader() {
     }
   };
 
-  // "кому: мне" reads better than "кому: Я" in a one-to-one thread.
-  const recipients = (list: typeof messages[number]["to"]) => {
-    if (list.length === 1 && ownEmails.has(list[0].email)) return "мне";
-    return participantLine(list);
+  const recipientEmails = (list: typeof messages[number]["to"], max = 3) => {
+    const emails = list.map((person) => person.email.trim()).filter(Boolean);
+    if (emails.length === 0) return "";
+    if (emails.length <= max) return emails.join(", ");
+    return `${emails.slice(0, max).join(", ")} +${emails.length - max}`;
   };
 
   return (
@@ -168,7 +171,7 @@ export function Reader() {
             </div>
           </div>
 
-          {messages.map((message, index) => (
+          {messages.map((message) => (
             <article
               className="msg"
               key={message.id}
@@ -201,8 +204,18 @@ export function Reader() {
                   <div className="msg-name">{displayName(message.from)}</div>
                   <div className="msg-email">{message.from.email}</div>
                   <div className="msg-recipients">
-                    {message.to.length > 0 && `кому: ${recipients(message.to)}`}
-                    {message.cc.length > 0 && ` · копия: ${participantLine(message.cc)}`}
+                    {message.to.length > 0 && recipientEmails(message.to) && (
+                      <>
+                        кому:{" "}
+                        <span className="msg-emails">{recipientEmails(message.to)}</span>
+                      </>
+                    )}
+                    {message.cc.length > 0 && recipientEmails(message.cc) && (
+                      <>
+                        {" "}· копия:{" "}
+                        <span className="msg-emails">{recipientEmails(message.cc)}</span>
+                      </>
+                    )}
                   </div>
                 </div>
                 <span className="msg-time">{formatFullDate(message.date)}</span>
@@ -233,34 +246,32 @@ export function Reader() {
                   </div>
                 )
               )}
-
-              {index === messages.length - 1 && (
-                <div style={{ marginTop: 16 }}>
-                  <button
-                    className="action"
-                    onClick={() => openComposer("reply", thread.id)}
-                  >
-                    <Icon name="reply" size={14} />
-                    Ответить
-                  </button>
-                </div>
-              )}
             </article>
           ))}
         </div>
       </div>
 
       <footer className="reader-footer">
-        <button className="action" onClick={() => step(-1)}>
-          <Icon name="chevron-down" size={14} style={{ transform: "rotate(90deg)" }} />
-          Предыдущее
-          <kbd>K</kbd>
+        <button
+          className="action primary"
+          onClick={() => openComposer("reply", thread.id)}
+        >
+          <Icon name="reply" size={14} />
+          Ответить
+          <kbd>R</kbd>
         </button>
-        <button className="action" onClick={() => step(1)}>
-          Следующее
-          <kbd>J</kbd>
-          <Icon name="chevron-right" size={14} />
-        </button>
+        <div className="reader-footer-nav">
+          <button className="action" onClick={() => step(-1)}>
+            <Icon name="chevron-down" size={14} style={{ transform: "rotate(90deg)" }} />
+            Предыдущее
+            <kbd>K</kbd>
+          </button>
+          <button className="action" onClick={() => step(1)}>
+            Следующее
+            <kbd>J</kbd>
+            <Icon name="chevron-right" size={14} />
+          </button>
+        </div>
       </footer>
     </section>
   );

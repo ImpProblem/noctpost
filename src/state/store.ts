@@ -38,6 +38,7 @@ export interface ComposerDraft {
 export interface Toast {
   id: number;
   text: string;
+  duration: number;
   actionLabel?: string;
   action?: () => void;
 }
@@ -1131,7 +1132,7 @@ export const useMail = create<MailState>((set, get) => {
 
     pushToast: (text) => {
       const id = ++toastSeq;
-      set((s) => ({ toasts: [...s.toasts, { id, text }] }));
+      set((s) => ({ toasts: [...s.toasts, { id, text, duration: 2600 }] }));
       window.setTimeout(() => {
         set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
       }, 2600);
@@ -1139,7 +1140,9 @@ export const useMail = create<MailState>((set, get) => {
 
     pushToastAction: (text, label, run) => {
       const id = ++toastSeq;
-      set((s) => ({ toasts: [...s.toasts, { id, text, actionLabel: label, action: run }] }));
+      set((s) => ({
+        toasts: [...s.toasts, { id, text, actionLabel: label, action: run, duration: 5200 }],
+      }));
       window.setTimeout(() => {
         set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
       }, 5200);

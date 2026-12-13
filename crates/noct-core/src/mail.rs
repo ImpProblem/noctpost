@@ -351,7 +351,9 @@ fn people(address: Option<mail_parser::AddressList<'_>>) -> Vec<Person> {
                 mailbox.address().unwrap_or_default(),
             )
         })
-        .filter(|p| !p.email.is_empty() || !p.name.is_empty())
+        // A group name without an address ("all") is not a deliverable
+        // recipient and shouldn't appear in the "кому" line.
+        .filter(|p| !p.email.trim().is_empty())
         .collect()
 }
 

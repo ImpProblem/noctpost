@@ -7,7 +7,16 @@ export function Toasts() {
     <div className="toast-layer" role="status" aria-live="polite">
       {toasts.map((toast) => (
         <div className="toast" key={toast.id}>
-          <span className="sync-dot" style={{ background: "var(--accent)" }} />
+          <svg className="toast-timer" viewBox="0 0 16 16" aria-hidden="true">
+            <circle className="toast-timer-track" cx="8" cy="8" r="6" />
+            <circle
+              className="toast-timer-ring"
+              cx="8"
+              cy="8"
+              r="6"
+              style={{ animationDuration: `${toast.duration}ms` }}
+            />
+          </svg>
           {toast.text}
           {toast.action && toast.actionLabel && (
             <button
