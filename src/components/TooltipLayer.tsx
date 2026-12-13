@@ -63,6 +63,27 @@ export function TooltipLayer() {
     };
   }, []);
 
+  // Icon-only buttons rely on data-tip for their visible hint; give them the
+  // same text as an accessible name for keyboard and screen-reader users.
+  useEffect(() => {
+    const apply = () => {
+      document.querySelectorAll<HTMLElement>("[data-tip]").forEach((element) => {
+        if (element.getAttribute("aria-label") || element.textContent?.trim()) return;
+        const text = element.dataset.tip?.trim();
+        if (text) element.setAttribute("aria-label", text);
+      });
+    };
+    apply();
+    const observer = new MutationObserver(apply);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-tip"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
   if (!tip) return null;
 
   return (
