@@ -173,6 +173,7 @@ interface UndoEntry {
 let undoStack: UndoEntry[] = [];
 let undoSeq = 0;
 let contactsSeq = 0;
+let composeSeq = 0;
 
 function persistDraft(draft: ComposerDraft | null) {
   try {
@@ -568,6 +569,7 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     openComposer: async (mode, threadId, prefill) => {
+      const seq = ++composeSeq;
       const state = get();
 
       // A draft left open when the app quit is restored on the next "new
@@ -587,7 +589,13 @@ export const useMail = create<MailState>((set, get) => {
       let detail =
         state.detail && state.detail.thread.id === threadId ? state.detail : null;
       if (threadId && mode !== "new" && !detail) {
-        detail = await api.getThread(threadId);
+        try {
+          detail = await api.getThread(threadId);
+        } catch {
+          detail = null;
+        }
+        // Another compose/close happened while the thread was loading.
+        if (seq !== composeSeq) return;
         if (!detail) {
           get().pushToast("Не удалось загрузить письмо");
           return;
@@ -658,6 +666,8 @@ export const useMail = create<MailState>((set, get) => {
 
     closeComposer: () => {
       if (get().composer?.sending) return;
+      // Cancel a reply whose thread is still loading.
+      composeSeq += 1;
       persistDraft(null);
       set({ composer: null });
     },
