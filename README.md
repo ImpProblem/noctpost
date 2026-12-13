@@ -7,6 +7,41 @@
 Почтовый клиент для macOS, Windows и Linux, дальше — iOS и Android.
 Плотный, быстрый, клавиатурный. Локальный кэш и поиск работают без сети.
 
+## Скриншоты
+
+<table>
+  <tr>
+    <td width="50%">
+      <a href="docs/screenshots/inbox.png"><img src="docs/screenshots/inbox.png" alt="Единый инбокс noctpost"></a>
+      <br><sub>Единый инбокс: видно аккаунт каждого письма</sub>
+    </td>
+    <td width="50%">
+      <a href="docs/screenshots/contacts.png"><img src="docs/screenshots/contacts.png" alt="Контакты в noctpost"></a>
+      <br><sub>Контакты: счётчики открывают переписку</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <a href="docs/screenshots/contact-history.png"><img src="docs/screenshots/contact-history.png" alt="Переписка с контактом"></a>
+      <br><sub>Отправленные и полученные от человека</sub>
+    </td>
+    <td width="50%">
+      <a href="docs/screenshots/composer.png"><img src="docs/screenshots/composer.png" alt="Композер noctpost"></a>
+      <br><sub>Композер: копии, вложения и отмена отправки</sub>
+    </td>
+  </tr>
+</table>
+
+## Скачать
+
+[Последний релиз](https://github.com/ImpProblem/noctpost/releases/latest).
+
+- **macOS (Apple Silicon)** — `.dmg`
+- **Windows** — `.exe` (NSIS)
+- **Linux** — `.AppImage` или `.deb`
+
+Установленная копия обновляется сама через GitHub Releases.
+
 ## Стек
 
 - **Ядро:** Rust — протоколы, парсинг, локальная база, поиск, правила.
