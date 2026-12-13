@@ -186,7 +186,7 @@ export function ThreadList() {
 
   return (
     <section className="list-pane">
-      <header className="list-header">
+      <header className="list-header" data-tauri-drag-region>
         <span className="list-title">{title}</span>
         <span className="list-count">{threads.length}</span>
         <div className="list-actions">

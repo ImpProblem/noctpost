@@ -65,19 +65,19 @@ kbd {
 
 /* The window has no title bar: a transparent strip keeps drag and the
    macOS traffic lights sit above the rail and the sidebar. */
+/* Dragging is handled by Tauri's data-tauri-drag-region on the headers and
+   this top strip; no CSS app-region, so child buttons stay clickable. */
 .window-drag {
   position: absolute;
   top: 0;
   left: 0;
   width: calc(var(--rail-w) + var(--sidebar-w));
-  height: 40px;
+  height: 8px;
   z-index: 30;
-  display: none;
-  -webkit-app-region: drag;
 }
 
 html.platform-mac .window-drag {
-  display: block;
+  height: 42px;
 }
 
 .logo-mark {

@@ -73,7 +73,7 @@ export function Reader() {
 
   return (
     <section className="reader-pane">
-      <div className="reader-toolbar">
+      <div className="reader-toolbar" data-tauri-drag-region>
         <button
           className="action primary"
           title="Ответить (R)"

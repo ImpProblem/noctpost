@@ -150,7 +150,7 @@ export default function App() {
 
   return (
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
-      <div className="window-drag" aria-hidden="true" />
+      <div className="window-drag" data-tauri-drag-region aria-hidden="true" />
       <div className="workspace">
         <Rail />
         <Sidebar />
