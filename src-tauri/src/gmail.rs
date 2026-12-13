@@ -511,13 +511,13 @@ fn ingest_full(
     folders: &HashMap<String, (String, FolderKind)>,
     folder_name: &str,
     full: FullMessage,
-) -> bool {
+) -> Option<String> {
     let folder = match folders.get(folder_name) {
         Some((id, _)) => id.clone(),
-        None => return false,
+        None => return None,
     };
     let raw_len = full.raw.as_deref().map(str::len).unwrap_or(0);
-    let Some(raw) = full.raw else { return false };
+    let Some(raw) = full.raw else { return None };
     let bytes = URL_SAFE_NO_PAD
         .decode(raw.as_bytes())
         .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(raw.as_bytes()))
@@ -525,7 +525,7 @@ fn ingest_full(
         .unwrap_or_default();
     if bytes.is_empty() {
         eprintln!("gmail decode {}: empty (raw len {raw_len})", full.id);
-        return false;
+        return None;
     }
 
     let unread = full.label_ids.iter().any(|label| label == "UNREAD");
@@ -548,7 +548,6 @@ fn ingest_full(
         Some(full.id.as_str()),
         &bytes,
     )
-    .is_some()
 }
 
 fn pick_folder(labels: &[String]) -> &'static str {
@@ -574,7 +573,7 @@ fn ingest(
     folders: &HashMap<String, (String, FolderKind)>,
     folder_name: &str,
     id: &str,
-) -> bool {
+) -> Option<String> {
     let mut full = match full_message(tokens, id) {
         Ok(full) => full,
         Err(error) => {
@@ -585,12 +584,12 @@ fn ingest(
                     Err(second) => {
                         eprintln!("gmail get {id}: {second}");
                         QUOTA_HIT.store(true, Ordering::Relaxed);
-                        return false;
+                        return None;
                     }
                 }
             } else {
                 eprintln!("gmail get {id}: {error}");
-                return false;
+                return None;
             }
         }
     };
@@ -618,7 +617,7 @@ fn sync_full(
         match list_by_label(tokens, label, limit) {
             Ok(refs) => {
                 for item in refs {
-                    if ingest(tokens, store, account, folders, folder, &item.id) {
+                    if ingest(tokens, store, account, folders, folder, &item.id).is_some() {
                         fetched += 1;
                     }
                     // Gmail counts each get against a per-minute query budget.
@@ -636,7 +635,7 @@ fn sync_full(
         10,
     ) {
         for item in refs {
-            if ingest(tokens, store, account, folders, "ARCHIVE", &item.id) {
+            if ingest(tokens, store, account, folders, "ARCHIVE", &item.id).is_some() {
                 fetched += 1;
             }
             std::thread::sleep(std::time::Duration::from_millis(300));
@@ -699,7 +698,7 @@ fn sync_incremental(
             Err(_) => continue,
         };
         let folder = pick_folder(&full.label_ids);
-        if ingest_full(store, account, folders, folder, full) {
+        if ingest_full(store, account, folders, folder, full).is_some() {
             fetched += 1;
         }
         std::thread::sleep(std::time::Duration::from_millis(300));
@@ -774,20 +773,35 @@ pub fn sync_account(store: &Store, account: &Account) -> Result<SyncReport> {
     })
 }
 
+#[derive(Deserialize)]
+struct SentRef {
+    id: String,
+}
+
 pub fn send(store: &Store, account: &Account, input: &OutgoingMessage) -> Result<String> {
     let mut tokens = valid_tokens(account)?;
     let raw = noct_core::mail::build_raw(input, account)?;
     let encoded = URL_SAFE_NO_PAD.encode(raw);
     let body = serde_json::json!({ "raw": encoded });
-    let _: serde_json::Value = api(
+    let sent: SentRef = api(
         &mut tokens,
         reqwest::Method::POST,
         "/messages/send",
         Some(body),
     )?;
 
-    let now = now_ms();
-    store.record_outgoing(account, input, now)
+    // Store the copy that actually exists in Gmail: this keeps one thread and
+    // avoids a duplicate when the next history sync sees the SENT message.
+    let folders = folder_for_labels(store, account);
+    if let Ok(full) = full_message(&mut tokens, &sent.id) {
+        if let Some(thread_id) = ingest_full(store, account, &folders, "SENT", full) {
+            return Ok(thread_id);
+        }
+    }
+
+    // The mail is already sent; never fail the UI because the copy could not
+    // be read back. Fall back to a local record.
+    store.record_outgoing(account, input, now_ms())
 }
 
 pub fn set_labels(

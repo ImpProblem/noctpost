@@ -440,17 +440,24 @@ async fn send_message(state: State<'_, AppState>, input: OutgoingMessage) -> Res
         .get_account(&input.account_id)
         .map_err(err)?
         .ok_or_else(|| "аккаунт не найден".to_string())?;
+    if account.provider == "gmail" {
+        let worker_store = store.clone();
+        let worker_account = account.clone();
+        let worker_input = input.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            gmail::send(&worker_store, &worker_account, &worker_input)
+        })
+        .await
+        .map_err(err)?
+        .map_err(err);
+    }
+
     let password = password_for(&account.email)?;
 
     let worker_input = input.clone();
     let worker_account = account.clone();
-    let worker_store = store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if worker_account.provider == "gmail" {
-            gmail::send(&worker_store, &worker_account, &worker_input).map(|_| ())
-        } else {
-            noct_core::mail::send_outgoing(&worker_input, &worker_account, &password)
-        }
+        noct_core::mail::send_outgoing(&worker_input, &worker_account, &password)
     })
     .await
     .map_err(err)?
