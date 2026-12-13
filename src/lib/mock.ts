@@ -134,7 +134,7 @@ function matchesView(summary: ThreadSummary, view: string): boolean {
     case "unified":
       return summary.folderKind === "inbox" && !archived;
     case "starred":
-      return summary.starred && !archived;
+      return summary.starred && summary.folderKind !== "trash";
     case "sent":
       return summary.folderKind === "sent";
     case "drafts":

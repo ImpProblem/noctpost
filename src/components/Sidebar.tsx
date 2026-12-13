@@ -34,6 +34,9 @@ export function Sidebar() {
   const setView = useMail((s) => s.setView);
   const setAddOpen = useMail((s) => s.setAddOpen);
   const setPaletteOpen = useMail((s) => s.setPaletteOpen);
+  const openContextMenu = useMail((s) => s.openContextMenu);
+  const openSettings = useMail((s) => s.openSettings);
+  const syncAccount = useMail((s) => s.syncAccount);
   const collapsed = useMail((s) => s.sidebarCollapsed);
   const toggleSidebar = useMail((s) => s.toggleSidebar);
 
@@ -73,7 +76,7 @@ export function Sidebar() {
       {collapsed ? (
         <>
           <div className="collapsed-top">
-            <button className="icon-btn" title="Развернуть сайдбар" onClick={toggleSidebar}>
+            <button className="icon-btn" data-tip="Развернуть сайдбар" onClick={toggleSidebar}>
               <Icon name="panel" size={16} />
             </button>
           </div>
@@ -85,7 +88,7 @@ export function Sidebar() {
                 <button
                   key={item.view}
                   className={`collapsed-item${active ? " active" : ""}`}
-                  title={item.label}
+                  data-tip={item.label}
                   onClick={() => void setView(item.view)}
                 >
                   <Icon name={item.icon} size={16} />
@@ -101,7 +104,7 @@ export function Sidebar() {
                 key={account.id}
                 className="collapsed-account"
                 style={{ background: account.color }}
-                title={`${account.name} · ${account.email}`}
+                data-tip={`${account.name} · ${account.email}`}
                 onClick={() => void setView("unified", account.id)}
               >
                 {account.name.slice(0, 1).toUpperCase()}
@@ -111,7 +114,7 @@ export function Sidebar() {
           <div className="rail-spacer" />
           <button
             className="collapsed-item"
-            title="Добавить аккаунт"
+            data-tip="Добавить аккаунт"
             onClick={() => setAddOpen(true)}
           >
             <Icon name="plus" size={16} />
@@ -124,13 +127,13 @@ export function Sidebar() {
               <button
                 className="side-search"
                 onClick={() => setPaletteOpen(true)}
-                title="Поиск и команды (⌘K)"
+                data-tip="Поиск и команды (⌘K)"
               >
                 <Icon name="search" size={14} />
                 <span>Поиск</span>
                 <kbd>⌘K</kbd>
               </button>
-              <button className="icon-btn side-collapse" title="Свернуть сайдбар" onClick={toggleSidebar}>
+              <button className="icon-btn side-collapse" data-tip="Свернуть сайдбар" onClick={toggleSidebar}>
                 <Icon name="panel" size={15} />
               </button>
             </div>
@@ -166,7 +169,7 @@ export function Sidebar() {
           <button
             className="icon-btn"
             style={{ width: 20, height: 20 }}
-            title="Добавить аккаунт"
+            data-tip="Добавить аккаунт"
             onClick={() => setAddOpen(true)}
           >
             <Icon name="plus" size={13} />
@@ -178,11 +181,24 @@ export function Sidebar() {
           const active = accountId === account.id;
           return (
             <div key={account.id} className="side-account-block">
-              <div className={`side-account-row${active ? " active" : ""}`}>
+              <div
+                className={`side-account-row${active ? " active" : ""}`}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  openContextMenu(event.clientX, event.clientY, [
+                    {
+                      label: "Синхронизировать аккаунт",
+                      icon: "refresh",
+                      run: () => void syncAccount(account.id),
+                    },
+                    { label: "Настройки", icon: "settings", run: openSettings },
+                  ]);
+                }}
+              >
                 <button
                   className="side-account-main"
                   onClick={() => void setView("unified", account.id)}
-                  title={`Открыть ${account.name}`}
+                  data-tip={`Открыть ${account.name}`}
                 >
                   <span className="side-account-dot" style={{ background: account.color }} />
                   <span className="side-account-text">
@@ -193,7 +209,7 @@ export function Sidebar() {
                 <button
                   className={`side-chevron${open ? " open" : ""}`}
                   onClick={() => toggle(account.id)}
-                  title={open ? "Свернуть папки" : "Показать папки"}
+                  data-tip={open ? "Свернуть папки" : "Показать папки"}
                   aria-expanded={open}
                 >
                   <Icon name="chevron-right" size={13} />

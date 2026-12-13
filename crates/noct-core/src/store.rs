@@ -339,7 +339,7 @@ impl Store {
         let views_sql = format!(
             "SELECT t.account_id, 'starred', COALESCE(SUM(t.unread), 0), COUNT(*) \
                  FROM threads t JOIN folders f ON f.id = t.folder_id \
-                 WHERE t.starred = 1 AND f.kind <> 'trash' AND t.trashed = 0 AND t.archived = 0 \
+                 WHERE t.starred = 1 AND f.kind <> 'trash' AND t.trashed = 0 \
                    AND (t.snoozed_until = 0 OR t.snoozed_until <= {NOW_MS}) \
                  GROUP BY t.account_id \
              UNION ALL SELECT t.account_id, 'snoozed', COALESCE(SUM(t.unread), 0), COUNT(*) \
@@ -446,9 +446,9 @@ impl Store {
                 " AND t.snoozed_until > {NOW_MS} AND t.trashed = 0"
             )),
             "starred" => {
-                sql.push_str(
-                    " AND t.starred = 1 AND f.kind <> 'trash' AND t.trashed = 0 AND t.archived = 0",
-                );
+                // Favourites keep archived ("done") mail: starring is a
+                // separate dimension from done.
+                sql.push_str(" AND t.starred = 1 AND f.kind <> 'trash' AND t.trashed = 0");
                 sql.push_str(&visible);
             }
             "archive" => sql.push_str(" AND (t.archived = 1 OR f.kind = 'archive') AND t.trashed = 0"),
@@ -1951,6 +1951,57 @@ mod tests {
         assert_eq!(store.list_threads(&ThreadFilter::inbox()).unwrap().len(), 2);
         store.delete_messages(&account.id, "INBOX", &[1]).unwrap();
         assert_eq!(store.list_threads(&ThreadFilter::inbox()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn starred_mail_stays_in_favorites_after_archive() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let folder = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        let thread_id = store
+            .upsert_incoming(&IncomingMessage {
+                id: format!("{}:INBOX:21", account.id),
+                account_id: account.id.clone(),
+                folder_id: folder,
+                mailbox: "INBOX".to_string(),
+                uid: 21,
+                thread_key: "избранное".to_string(),
+                subject: "Избранное".to_string(),
+                from: Person::new("Анна", "anna@example.com"),
+                to: vec![],
+                cc: vec![],
+                body_text: "Текст".to_string(),
+                body_html: None,
+                date: 1_700_000_000_000,
+                unread: false,
+                has_attachments: false,
+                message_id_header: None,
+                remote_id: None,
+                attachments: vec![],
+            })
+            .unwrap();
+
+        store.set_thread_starred(&thread_id, true).unwrap();
+        store.move_threads(&[thread_id], "archive").unwrap();
+
+        let starred = ThreadFilter {
+            view: "starred".to_string(),
+            ..ThreadFilter::inbox()
+        };
+        let threads = store.list_threads(&starred).unwrap();
+        assert_eq!(threads.len(), 1);
+        assert!(threads[0].starred);
+
+        let counts = store.bootstrap().unwrap();
+        let starred_total = counts
+            .account_views
+            .iter()
+            .find(|view| view.view == "starred")
+            .map(|view| view.total)
+            .unwrap_or_default();
+        assert_eq!(starred_total, 1);
     }
 
     #[test]

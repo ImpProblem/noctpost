@@ -88,7 +88,7 @@ export function Composer() {
             <Icon name="send" size={16} />
           </div>
           <div className="composer-title">{TITLES[draft.mode]}</div>
-          <button className="icon-btn" title="Закрыть (Esc)" onClick={close}>
+          <button className="icon-btn" data-tip="Закрыть (Esc)" onClick={close}>
             <Icon name="x" size={14} />
           </button>
         </div>
@@ -187,7 +187,7 @@ export function Composer() {
                 {file.name}
                 <button
                   className="composer-attachment-remove"
-                  title="Убрать"
+                  data-tip="Убрать"
                   onClick={() =>
                     update({
                       attachments: draft.attachments.filter((item) => item.path !== file.path),

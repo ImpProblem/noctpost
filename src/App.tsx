@@ -8,6 +8,7 @@ import {
 } from "@tauri-apps/plugin-notification";
 import { AddAccountDialog } from "./components/AddAccountDialog";
 import { CommandPalette } from "./components/CommandPalette";
+import { ContextMenu } from "./components/ContextMenu";
 import { Composer } from "./components/Composer";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { LogoMark } from "./components/Icon";
@@ -20,6 +21,7 @@ import { SnoozeDialog } from "./components/SnoozeDialog";
 import { StatusBar } from "./components/StatusBar";
 import { ThreadList } from "./components/ThreadList";
 import { Toasts } from "./components/Toasts";
+import { TooltipLayer } from "./components/TooltipLayer";
 import { useHotkeys } from "./hooks/useHotkeys";
 import { isTauri } from "./lib/api";
 import { playNewMailSound, primeNewMailSound } from "./lib/notify-sound";
@@ -126,6 +128,17 @@ export default function App() {
 
   useHotkeys();
 
+  // No WebView context menu (Reload/Inspect) anywhere except text fields.
+  useEffect(() => {
+    const handler = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      event.preventDefault();
+    };
+    document.addEventListener("contextmenu", handler);
+    return () => document.removeEventListener("contextmenu", handler);
+  }, []);
+
   const unreadBadge = useMail((s) =>
     s.folders.filter((folder) => folder.kind === "inbox").reduce((sum, folder) => sum + folder.unread, 0),
   );
@@ -171,6 +184,8 @@ export default function App() {
       <SettingsDialog />
       <Composer />
       <Toasts />
+      <ContextMenu />
+      <TooltipLayer />
     </div>
   );
 }

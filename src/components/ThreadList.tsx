@@ -3,6 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
 import type { ThreadSummary } from "../types";
+import type { ContextMenuItem } from "../state/store";
 import { EmptyArt } from "./EmptyArt";
 import { Icon, StarIcon } from "./Icon";
 
@@ -35,13 +36,59 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
   const toggleStar = useMail((s) => s.toggleStar);
   const toggleRead = useMail((s) => s.toggleRead);
   const archive = useMail((s) => s.archive);
+  const trash = useMail((s) => s.trash);
   const openSnooze = useMail((s) => s.openSnooze);
+  const openComposer = useMail((s) => s.openComposer);
+  const openContextMenu = useMail((s) => s.openContextMenu);
+  const bulk = useMail((s) => s.bulk);
   const active = selectedId === thread.id;
   const inSelection = selection.includes(thread.id);
   const selected = inSelection;
 
+  const openMenu = (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const multi = selection.length > 1 && selection.includes(thread.id);
+    const items: ContextMenuItem[] = multi
+      ? [
+          { label: `${selection.length} писем: прочитано`, icon: "check", run: () => void bulk("read") },
+          { label: "Непрочитано", icon: "inbox", run: () => void bulk("unread") },
+          { separator: true },
+          { label: "В избранное", icon: "star", run: () => void bulk("star") },
+          { label: "Отложить", icon: "clock", hint: "L", run: () => openSnooze(selection) },
+          { label: "В архив", icon: "archive", hint: "E", run: () => void bulk("archive") },
+          { label: "В корзину", icon: "trash", danger: true, run: () => void bulk("trash") },
+        ]
+      : [
+          { label: "Открыть", icon: "inbox", run: () => void select(thread.id) },
+          { separator: true },
+          { label: "Ответить", icon: "reply", hint: "R", run: () => openComposer("reply", thread.id) },
+          { label: "Ответить всем", icon: "reply-all", run: () => openComposer("replyAll", thread.id) },
+          { label: "Переслать", icon: "forward", run: () => openComposer("forward", thread.id) },
+          { separator: true },
+          {
+            label: thread.starred ? "Убрать из избранного" : "В избранное",
+            icon: "star",
+            hint: "S",
+            run: () => void toggleStar(thread.id),
+          },
+          {
+            label: thread.unread ? "Прочитано" : "Непрочитано",
+            icon: "check",
+            hint: "U",
+            run: () => void toggleRead(thread.id),
+          },
+          { label: "Отложить", icon: "clock", hint: "L", run: () => openSnooze([thread.id]) },
+          { separator: true },
+          { label: "В архив", icon: "archive", hint: "E", run: () => void archive(thread.id) },
+          { label: "В корзину", icon: "trash", danger: true, run: () => void trash(thread.id) },
+        ];
+    openContextMenu(event.clientX, event.clientY, items);
+  };
+
   return (
     <div
+      onContextMenu={openMenu}
       className={`thread-row${thread.unread ? " unread" : ""}${active ? " active" : ""}${
         selected ? " selected" : ""
       }`}
@@ -59,7 +106,7 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
       <button
         type="button"
         className={`row-avatar-btn${inSelection ? " checked" : ""}`}
-        title={inSelection ? "Снять выделение" : "Выбрать письмо (Shift — диапазон)"}
+        data-tip={inSelection ? "Снять выделение" : "Выбрать письмо (Shift — диапазон)"}
         onClick={(event) => {
           event.stopPropagation();
           void clickThread(thread.id, event.shiftKey ? "range" : "toggle");
@@ -105,28 +152,28 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
       <div className="row-actions" onClick={(e) => e.stopPropagation()}>
         <button
           className={`star-btn${thread.starred ? " on" : ""}`}
-          title={thread.starred ? "Убрать из избранного (S)" : "В избранное (S)"}
+          data-tip={thread.starred ? "Убрать из избранного (S)" : "В избранное (S)"}
           onClick={() => void toggleStar(thread.id)}
         >
           <StarIcon filled={thread.starred} size={13} />
         </button>
         <button
           className="icon-btn"
-          title={thread.unread ? "Прочитано (U)" : "Непрочитано (U)"}
+          data-tip={thread.unread ? "Прочитано (U)" : "Непрочитано (U)"}
           onClick={() => void toggleRead(thread.id)}
         >
           <Icon name={thread.unread ? "check" : "inbox"} size={13} />
         </button>
         <button
           className="icon-btn"
-          title="Отложить (L)"
+          data-tip="Отложить (L)"
           onClick={() => openSnooze([thread.id])}
         >
           <Icon name="clock" size={13} />
         </button>
         <button
           className="icon-btn"
-          title="В архив (E)"
+          data-tip="В архив (E)"
           onClick={() => void archive(thread.id)}
         >
           <Icon name="archive" size={13} />
@@ -192,7 +239,7 @@ export function ThreadList() {
         <div className="list-actions">
           <button
             className="icon-btn"
-            title="Синхронизировать (⌘R)"
+            data-tip="Синхронизировать (⌘R)"
             onClick={() => void sync()}
           >
             <span className={syncing ? "spin" : ""}>
@@ -201,7 +248,7 @@ export function ThreadList() {
           </button>
           <button
             className={`icon-btn${unreadOnly ? " on" : ""}`}
-            title="Показать только непрочитанные"
+            data-tip="Показать только непрочитанные"
             onClick={() => void setFilters({ unreadOnly: !unreadOnly })}
           >
             <Icon name="filter" size={15} />
@@ -213,23 +260,23 @@ export function ThreadList() {
         <div className="bulk-bar">
           <span className="bulk-count">{selection.length} выбрано</span>
           <div className="bulk-actions">
-            <button className="bulk-btn" title="Прочитано (U)" onClick={() => void bulk("read")}>
+            <button className="bulk-btn" data-tip="Прочитано (U)" onClick={() => void bulk("read")}>
               <Icon name="check" size={14} />
             </button>
-            <button className="bulk-btn" title="Непрочитано" onClick={() => void bulk("unread")}>
+            <button className="bulk-btn" data-tip="Непрочитано" onClick={() => void bulk("unread")}>
               <Icon name="inbox" size={14} />
             </button>
-            <button className="bulk-btn" title="В избранное (S)" onClick={() => void bulk("star")}>
+            <button className="bulk-btn" data-tip="В избранное (S)" onClick={() => void bulk("star")}>
               <Icon name="star" size={14} />
             </button>
-            <button className="bulk-btn" title="В архив (E)" onClick={() => void bulk("archive")}>
+            <button className="bulk-btn" data-tip="В архив (E)" onClick={() => void bulk("archive")}>
               <Icon name="archive" size={14} />
             </button>
-            <button className="bulk-btn danger" title="В корзину" onClick={() => void bulk("trash")}>
+            <button className="bulk-btn danger" data-tip="В корзину" onClick={() => void bulk("trash")}>
               <Icon name="trash" size={14} />
             </button>
           </div>
-          <button className="icon-btn" title="Снять выделение (Esc)" onClick={clearSelection}>
+          <button className="icon-btn" data-tip="Снять выделение (Esc)" onClick={clearSelection}>
             <Icon name="x" size={14} />
           </button>
         </div>

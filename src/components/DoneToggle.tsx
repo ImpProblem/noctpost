@@ -12,7 +12,7 @@ export function DoneToggle({ className = "" }: { className?: string }) {
     <button
       className={`toggle${hideArchived ? " on" : ""}${className ? ` ${className}` : ""}`}
       onClick={() => void setHideArchived(!hideArchived)}
-      title={
+      data-tip={
         hideArchived
           ? "Показать письма, отмеченные выполненными (в архиве)"
           : "Скрывать письма, отмеченные выполненными"

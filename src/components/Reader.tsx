@@ -23,6 +23,8 @@ export function Reader() {
   const step = useMail((s) => s.step);
   const openSnooze = useMail((s) => s.openSnooze);
   const openComposer = useMail((s) => s.openComposer);
+  const openContextMenu = useMail((s) => s.openContextMenu);
+  const trash = useMail((s) => s.trash);
 
   if (!detail) {
     return (
@@ -76,7 +78,7 @@ export function Reader() {
       <div className="reader-toolbar" data-tauri-drag-region>
         <button
           className="action primary"
-          title="Ответить (R)"
+          data-tip="Ответить (R)"
           onClick={() => openComposer("reply", thread.id)}
         >
           <Icon name="reply" size={15} />
@@ -85,7 +87,7 @@ export function Reader() {
         </button>
         <button
           className="action"
-          title="Ответить всем (A)"
+          data-tip="Ответить всем (A)"
           onClick={() => openComposer("replyAll", thread.id)}
         >
           <Icon name="reply-all" size={15} />
@@ -93,7 +95,7 @@ export function Reader() {
         </button>
         <button
           className="action"
-          title="Переслать (F)"
+          data-tip="Переслать (F)"
           onClick={() => openComposer("forward", thread.id)}
         >
           <Icon name="forward" size={15} />
@@ -103,33 +105,33 @@ export function Reader() {
 
         <button
           className={`action icon-only${thread.starred ? " primary" : ""}`}
-          title="В избранное (S)"
+          data-tip="В избранное (S)"
           onClick={() => void toggleStar(thread.id)}
         >
           <StarIcon filled={thread.starred} size={15} />
         </button>
         <button
           className="action icon-only"
-          title="В архив (E)"
+          data-tip="В архив (E)"
           onClick={() => void archive(thread.id)}
         >
           <Icon name="archive" size={15} />
         </button>
         <button
           className="action icon-only"
-          title="Отложить (L)"
+          data-tip="Отложить (L)"
           onClick={() => openSnooze([thread.id])}
         >
           <Icon name="clock" size={15} />
         </button>
         <button
           className="action icon-only"
-          title="Удалить"
+          data-tip="Удалить"
           onClick={() => pushToast("Удаление — скоро")}
         >
           <Icon name="trash" size={15} />
         </button>
-        <button className="action icon-only" title="Ещё" onClick={() => pushToast("Меню письма — скоро")}>
+        <button className="action icon-only" data-tip="Ещё" onClick={() => pushToast("Меню письма — скоро")}>
           <Icon name="more" size={15} />
         </button>
       </div>
@@ -162,7 +164,27 @@ export function Reader() {
           </div>
 
           {messages.map((message, index) => (
-            <article className="msg" key={message.id}>
+            <article
+              className="msg"
+              key={message.id}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                openContextMenu(event.clientX, event.clientY, [
+                  { label: "Ответить", icon: "reply", hint: "R", run: () => openComposer("reply", thread.id) },
+                  { label: "Ответить всем", icon: "reply-all", run: () => openComposer("replyAll", thread.id) },
+                  { label: "Переслать", icon: "forward", run: () => openComposer("forward", thread.id) },
+                  { separator: true },
+                  {
+                    label: thread.starred ? "Убрать из избранного" : "В избранное",
+                    icon: "star",
+                    hint: "S",
+                    run: () => void toggleStar(thread.id),
+                  },
+                  { label: "В архив", icon: "archive", hint: "E", run: () => void archive(thread.id) },
+                  { label: "В корзину", icon: "trash", danger: true, run: () => void trash(thread.id) },
+                ]);
+              }}
+            >
               <div className="msg-head">
                 <div
                   className="msg-avatar"
@@ -191,7 +213,7 @@ export function Reader() {
                     <button
                       key={attachment.id}
                       className="msg-attachment"
-                      title="Сохранить вложение"
+                      data-tip="Сохранить вложение"
                       onClick={() => void saveAttachment(attachment)}
                     >
                       <Icon name="paperclip" size={14} />

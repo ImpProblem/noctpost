@@ -57,7 +57,7 @@ export function RulesDialog() {
               Новые письма сортируются сами: по отправителю, теме или получателю.
             </div>
           </div>
-          <button className="icon-btn" title="Закрыть (Esc)" onClick={close}>
+          <button className="icon-btn" data-tip="Закрыть (Esc)" onClick={close}>
             <Icon name="x" size={14} />
           </button>
         </div>
@@ -82,7 +82,7 @@ export function RulesDialog() {
                 </div>
                 <button
                   className={`toggle${rule.enabled ? " on" : ""}`}
-                  title={rule.enabled ? "Выключить правило" : "Включить правило"}
+                  data-tip={rule.enabled ? "Выключить правило" : "Включить правило"}
                   onClick={() => void toggleRule(rule.id, !rule.enabled)}
                 >
                   <span className="toggle-track">
@@ -91,7 +91,7 @@ export function RulesDialog() {
                 </button>
                 <button
                   className="icon-btn"
-                  title="Удалить правило"
+                  data-tip="Удалить правило"
                   onClick={() => void removeRule(rule.id)}
                 >
                   <Icon name="trash" size={14} />
@@ -107,7 +107,7 @@ export function RulesDialog() {
               className="rule-input"
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
-              title="Аккаунт"
+              data-tip="Аккаунт"
             >
               <option value="">Все аккаунты</option>
               {accounts.map((account) => (
@@ -121,7 +121,7 @@ export function RulesDialog() {
               className="rule-input"
               value={field}
               onChange={(e) => setField(e.target.value)}
-              title="Поле"
+              data-tip="Поле"
             >
               <option value="from">От</option>
               <option value="subject">Тема</option>
@@ -139,7 +139,7 @@ export function RulesDialog() {
               className="rule-input"
               value={action}
               onChange={(e) => setAction(e.target.value)}
-              title="Действие"
+              data-tip="Действие"
             >
               <option value="archive">В архив</option>
               <option value="read">Прочитать</option>

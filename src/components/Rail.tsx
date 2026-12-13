@@ -15,11 +15,11 @@ export function Rail() {
 
   return (
     <nav className="rail" aria-label="Основная навигация">
-      <button className="rail-btn active" title="Почта (⌘1)">
+      <button className="rail-btn active" data-tip="Почта (⌘1)">
         <Icon name="inbox" size={19} />
         {unreadTotal > 0 && <span className="rail-badge">{unreadTotal > 99 ? "99" : unreadTotal}</span>}
       </button>
-      <button className="rail-btn" title="Контакты" onClick={soon("Контакты")}>
+      <button className="rail-btn" data-tip="Контакты" onClick={soon("Контакты")}>
         <Icon name="users" size={18} />
       </button>
 
@@ -27,7 +27,7 @@ export function Rail() {
 
       <button
         className="rail-btn"
-        title={syncing ? "Синхронизация…" : "Обновить почту (⌘R)"}
+        data-tip={syncing ? "Синхронизация…" : "Обновить почту (⌘R)"}
         onClick={() => void sync()}
         disabled={syncing}
       >
@@ -36,10 +36,10 @@ export function Rail() {
         </span>
       </button>
       <div className="rail-sep" />
-      <button className="rail-btn" title="Настройки" onClick={openSettings}>
+      <button className="rail-btn" data-tip="Настройки" onClick={openSettings}>
         <Icon name="settings" size={18} />
       </button>
-      <div className="rail-logo" title={`noctpost ${APP_VERSION}`}>
+      <div className="rail-logo" data-tip={`noctpost ${APP_VERSION}`}>
         <LogoMark size={22} />
       </div>
     </nav>

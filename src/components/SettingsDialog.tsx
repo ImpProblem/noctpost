@@ -51,7 +51,7 @@ export function SettingsDialog() {
             <div className="dialog-title">Настройки</div>
             <div className="dialog-sub">Аккаунты, горячие клавиши, о сборке</div>
           </div>
-          <button className="icon-btn" title="Закрыть (Esc)" onClick={close}>
+          <button className="icon-btn" data-tip="Закрыть (Esc)" onClick={close}>
             <Icon name="x" size={14} />
           </button>
         </div>
@@ -80,7 +80,7 @@ export function SettingsDialog() {
                 <span className="settings-account-provider">{account.provider}</span>
                 <button
                   className="icon-btn"
-                  title="Удалить аккаунт"
+                  data-tip="Удалить аккаунт"
                   onClick={() => {
                     if (confirming === account.id) {
                       void removeAccount(account.id);
@@ -114,7 +114,7 @@ export function SettingsDialog() {
               </button>
               <button
                 className={`toggle${notificationsEnabled ? " on" : ""}`}
-                title={notificationsEnabled ? "Выключить уведомления" : "Включить уведомления"}
+                data-tip={notificationsEnabled ? "Выключить уведомления" : "Включить уведомления"}
                 onClick={() => setNotifications(!notificationsEnabled)}
               >
                 <span className="toggle-track">

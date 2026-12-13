@@ -43,6 +43,16 @@ export interface Toast {
 
 export type BulkAction = "read" | "unread" | "star" | "archive" | "trash";
 
+export interface ContextMenuItem {
+  label?: string;
+  icon?: string;
+  hint?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  separator?: boolean;
+  run?: () => void;
+}
+
 interface MailState {
   ready: boolean;
   accounts: Account[];
@@ -88,6 +98,11 @@ interface MailState {
   toggleSidebar: () => void;
   notificationsEnabled: boolean;
   setNotifications: (enabled: boolean) => void;
+  contextMenu: { x: number; y: number; items: ContextMenuItem[] } | null;
+  openContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void;
+  closeContextMenu: () => void;
+  trash: (id: string) => Promise<void>;
+  syncAccount: (id: string) => Promise<void>;
   updateVersion: string | null;
   updateNotes: string;
   updateChecking: boolean;
@@ -286,6 +301,7 @@ export const useMail = create<MailState>((set, get) => {
     rulesOpen: false,
     composer: null,
     sidebarCollapsed: false,
+    contextMenu: null,
     updateVersion: null,
     updateNotes: "",
     updateChecking: false,
@@ -358,6 +374,31 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     setAddOpen: (open) => set({ addOpen: open }),
+
+    openContextMenu: (x, y, items) => set({ contextMenu: { x, y, items } }),
+    closeContextMenu: () => set({ contextMenu: null }),
+
+    trash: async (id) => {
+      const threads = get().threads;
+      const index = threads.findIndex((t) => t.id === id);
+      const neighbour = threads[index + 1] ?? threads[index - 1] ?? null;
+      await api.moveThread(id, "trash");
+      set({ selection: [], selectionAnchor: null });
+      await get().reload();
+      if (get().selectedId === id) await get().select(neighbour?.id ?? null);
+      const undo = pushUndo("trash", [id]);
+      get().pushToastAction("В корзине", "Отменить", () => void undoEntry(undo));
+    },
+
+    syncAccount: async (id) => {
+      try {
+        await api.syncAccount(id);
+        await get().reload();
+        get().pushToast("Аккаунт синхронизирован");
+      } catch (error) {
+        get().pushToast(`Ошибка синхронизации: ${String(error)}`);
+      }
+    },
 
     checkUpdate: async (silent = false) => {
       if (get().updateChecking || get().updateInstalling) return;
