@@ -31,6 +31,8 @@ export function CommandPalette() {
   const openRules = useMail((s) => s.openRules);
   const openSettings = useMail((s) => s.openSettings);
   const openThread = useMail((s) => s.openThread);
+  const openTab = useMail((s) => s.openTab);
+  const closeTab = useMail((s) => s.closeTab);
   const pushToast = useMail((s) => s.pushToast);
 
   const [query, setQuery] = useState("");
@@ -48,6 +50,22 @@ export function CommandPalette() {
         hint: "C",
         icon: "send",
         run: () => openComposer("new"),
+      },
+      {
+        kind: "action",
+        id: "new-tab",
+        label: "Новая вкладка письма",
+        hint: "⌘T",
+        icon: "plus",
+        run: () => void openTab(),
+      },
+      {
+        kind: "action",
+        id: "close-tab",
+        label: "Закрыть вкладку",
+        hint: "⌘W",
+        icon: "x",
+        run: () => void closeTab(),
       },
       {
         kind: "action",
@@ -108,7 +126,7 @@ export function CommandPalette() {
         run: () => openSettings(),
       },
     ],
-    [openComposer, openRules, openSettings, pushToast, reload, setAddOpen, setFilters, setView],
+    [openComposer, openRules, openSettings, pushToast, reload, setAddOpen, setFilters, setView, openTab, closeTab],
   );
 
   const filteredActions = useMemo(() => {

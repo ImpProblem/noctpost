@@ -175,21 +175,33 @@ fn push_restore(store: Arc<Store>, thread_ids: Vec<String>) {
 /// Restore each thread to the archived/trashed combination it had before undo.
 fn push_restore_flags(store: Arc<Store>, states: Vec<(String, bool, bool)>) {
     std::thread::spawn(move || {
+        let mut groups: std::collections::HashMap<(String, bool, bool), Vec<String>> =
+            std::collections::HashMap::new();
         for (thread_id, archived, trashed) in states {
-            let ids = vec![thread_id];
+            let ids = vec![thread_id.clone()];
             let Ok(accounts) = gmail_accounts_for(&store, &ids) else {
                 continue;
             };
             for account in accounts {
-                if trashed {
-                    let _ = gmail::trash(&store, &account, &ids);
+                groups
+                    .entry((account.id.clone(), archived, trashed))
+                    .or_default()
+                    .push(thread_id.clone());
+            }
+        }
+
+        for ((account_id, archived, trashed), ids) in groups {
+            let Ok(Some(account)) = store.get_account(&account_id) else {
+                continue;
+            };
+            if trashed {
+                let _ = gmail::trash(&store, &account, &ids);
+            } else {
+                let _ = gmail::untrash(&store, &account, &ids);
+                if archived {
+                    let _ = gmail::archive(&store, &account, &ids);
                 } else {
-                    let _ = gmail::untrash(&store, &account, &ids);
-                    if archived {
-                        let _ = gmail::archive(&store, &account, &ids);
-                    } else {
-                        let _ = gmail::unarchive(&store, &account, &ids);
-                    }
+                    let _ = gmail::unarchive(&store, &account, &ids);
                 }
             }
         }

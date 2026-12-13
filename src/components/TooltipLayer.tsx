@@ -83,21 +83,25 @@ export function TooltipLayer() {
   // Icon-only buttons rely on data-tip for their visible hint; give them the
   // same text as an accessible name for keyboard and screen-reader users.
   useEffect(() => {
-    const apply = () => {
-      document.querySelectorAll<HTMLElement>("[data-tip]").forEach((element) => {
+    const apply = (root: ParentNode) => {
+      const set = (element: Element) => {
+        if (!(element instanceof HTMLElement)) return;
         if (element.getAttribute("aria-label") || element.textContent?.trim()) return;
         const text = element.dataset.tip?.trim();
         if (text) element.setAttribute("aria-label", text);
-      });
+      };
+      if (root instanceof HTMLElement && root.matches("[data-tip]")) set(root);
+      root.querySelectorAll?.("[data-tip]").forEach(set);
     };
-    apply();
-    const observer = new MutationObserver(apply);
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-tip"],
+    apply(document.body);
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (node instanceof HTMLElement) apply(node);
+        });
+      }
     });
+    observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, []);
 

@@ -458,10 +458,10 @@ export const useMail = create<MailState>((set, get) => {
           );
           if (missing.length > 1) {
             get().pushToast(
-              `Нет пароля у ${missing.length} аккаунтов — перенесите их в Настройках`,
+              `Нет пароля у ${missing.length} аккаунтов — задайте его в Настройках`,
             );
           } else if (missing.length === 1) {
-            get().pushToast(`Нет пароля у ${missing[0].email}`);
+            get().pushToast(`Нет пароля у ${missing[0].email} — задайте его в Настройках`);
           } else {
             get().pushToast(
               `Не синхронизировано ${failed[0].email}: ${syncErrorText(failed[0].error ?? "")}`,
