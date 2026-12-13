@@ -9,11 +9,11 @@ const STYLES = `
     word-break: break-word;
     overflow-wrap: anywhere;
   }
-  body * { max-width: 100% !important; }
+  div { max-width: 100%; }
   a { color: #c4b5fd; text-decoration: none; border-bottom: 1px solid rgba(167,139,250,.35); }
-  img, video { max-width: 100% !important; height: auto; }
-  table { max-width: 100% !important; width: auto !important; border-collapse: collapse; }
-  td, th { padding: 4px 8px; overflow-wrap: anywhere; }
+  img, video { max-width: 100%; height: auto; }
+  table { max-width: 100%; border-collapse: collapse; }
+  td, th { overflow-wrap: anywhere; }
   blockquote {
     margin: 8px 0; padding-left: 10px;
     border-left: 2px solid #2a2f37; color: #a2aab7;

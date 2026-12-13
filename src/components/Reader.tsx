@@ -193,10 +193,8 @@ export function Reader() {
                   {initials(message.from.name, message.from.email)}
                 </div>
                 <div className="msg-who">
-                  <div className="msg-name">
-                    {displayName(message.from)}
-                    <span className="msg-email">{message.from.email}</span>
-                  </div>
+                  <div className="msg-name">{displayName(message.from)}</div>
+                  <div className="msg-email">{message.from.email}</div>
                   <div className="msg-recipients">
                     {message.to.length > 0 && `кому: ${recipients(message.to)}`}
                     {message.cc.length > 0 && ` · копия: ${participantLine(message.cc)}`}

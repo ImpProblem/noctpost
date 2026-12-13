@@ -111,6 +111,10 @@ interface MailState {
   contactEmail: string | null;
   loadContacts: (query?: string) => Promise<void>;
   selectContact: (email: string | null) => void;
+  /** Senders whose remote images load without the per-message click. */
+  trustedSenders: string[];
+  trustSender: (email: string) => void;
+  untrustSender: (email: string) => void;
   notificationsEnabled: boolean;
   setNotifications: (enabled: boolean) => void;
   contextMenu: { x: number; y: number; items: ContextMenuItem[] } | null;
@@ -157,6 +161,7 @@ interface MailState {
 let toastSeq = 0;
 
 const DRAFT_KEY = "noct.draft";
+const TRUSTED_KEY = "noct.trusted";
 const UNDO_TTL_MS = 5000;
 
 type UndoKind = "archive" | "trash" | "read" | "star";
@@ -182,6 +187,28 @@ function persistDraft(draft: ComposerDraft | null) {
     } else {
       localStorage.removeItem(DRAFT_KEY);
     }
+  } catch {
+    // private mode, ignore
+  }
+}
+
+function loadTrustedSenders(): string[] {
+  try {
+    const raw = localStorage.getItem(TRUSTED_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function persistTrustedSenders(senders: string[]) {
+  try {
+    localStorage.setItem(TRUSTED_KEY, JSON.stringify(senders));
   } catch {
     // private mode, ignore
   }
@@ -322,6 +349,7 @@ export const useMail = create<MailState>((set, get) => {
     contactsLoading: false,
     contactQuery: "",
     contactEmail: null,
+    trustedSenders: loadTrustedSenders(),
     contextMenu: null,
     updateVersion: null,
     updateStatus: "idle",
@@ -521,6 +549,21 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     selectContact: (email) => set({ contactEmail: email }),
+
+    trustSender: (email) => {
+      const value = email.trim().toLowerCase();
+      if (!value || get().trustedSenders.includes(value)) return;
+      const next = [...get().trustedSenders, value];
+      set({ trustedSenders: next });
+      persistTrustedSenders(next);
+    },
+
+    untrustSender: (email) => {
+      const value = email.trim().toLowerCase();
+      const next = get().trustedSenders.filter((item) => item !== value);
+      set({ trustedSenders: next });
+      persistTrustedSenders(next);
+    },
 
     openSettings: () => set({ settingsOpen: true }),
     closeSettings: () => set({ settingsOpen: false }),

@@ -1109,6 +1109,20 @@ html.platform-mac .sidebar.collapsed {
   justify-content: center;
 }
 
+.contact-trust {
+  width: 100%;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+  display: flex;
+  justify-content: center;
+}
+
+.contact-trust .toggle {
+  margin-right: 0;
+  color: var(--text-3);
+}
+
 .contacts-empty {
   display: flex;
   flex-direction: column;
@@ -1514,6 +1528,32 @@ html.platform-mac .sidebar.collapsed {
   min-width: 0;
 }
 
+/* Which mailbox the message arrived on, shown only in the merged views. */
+.row-account {
+  flex: none;
+  max-width: 88px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-account-dot {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+}
+
 .thread-row.unread .row-sender {
   color: var(--text);
   font-weight: 650;
@@ -1868,11 +1908,13 @@ html.platform-mac .sidebar.collapsed {
   color: var(--text);
 }
 
-.msg-name .msg-email {
-  font-weight: 400;
+.msg-email {
+  margin-top: 1px;
+  font-family: var(--mono);
+  font-size: 10.5px;
   color: var(--text-3);
-  font-size: 11.5px;
-  margin-left: 6px;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .msg-recipients {

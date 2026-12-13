@@ -41,8 +41,12 @@ export function ContactsView() {
   const openComposer = useMail((s) => s.openComposer);
   const openThread = useMail((s) => s.openThread);
   const pushToast = useMail((s) => s.pushToast);
+  const trustedSenders = useMail((s) => s.trustedSenders);
+  const trustSender = useMail((s) => s.trustSender);
+  const untrustSender = useMail((s) => s.untrustSender);
 
   const person = contacts.find((c) => c.email === contactEmail) ?? null;
+  const trusted = person ? trustedSenders.includes(person.email.toLowerCase()) : false;
 
   const [history, setHistory] = useState<Direction | null>(null);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
@@ -251,6 +255,26 @@ export function ContactsView() {
                 <button className="btn" onClick={() => void copy()}>
                   <Icon name="file" size={13} />
                   Скопировать адрес
+                </button>
+              </div>
+
+              <div className="contact-trust">
+                <button
+                  className={`toggle${trusted ? " on" : ""}`}
+                  aria-pressed={trusted}
+                  data-tip={
+                    trusted
+                      ? "Картинки из писем этого человека загружаются всегда"
+                      : "Загружать картинки из писем этого человека без лишнего клика"
+                  }
+                  onClick={() =>
+                    trusted ? untrustSender(person.email) : trustSender(person.email)
+                  }
+                >
+                  <span className="toggle-track">
+                    <span className="toggle-knob" />
+                  </span>
+                  <span className="toggle-text">Показывать картинки всегда</span>
                 </button>
               </div>
             </article>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
-import type { ThreadSummary } from "../types";
+import type { Account, ThreadSummary } from "../types";
 import type { ContextMenuItem } from "../state/store";
 import { EmptyArt } from "./EmptyArt";
 import { Icon, StarIcon } from "./Icon";
@@ -28,7 +28,15 @@ function threadSender(thread: ThreadSummary): string {
   return `${displayName(thread.participants[0])} +${thread.participants.length - 1}`;
 }
 
-function ThreadRow({ thread }: { thread: ThreadSummary }) {
+function ThreadRow({
+  thread,
+  account,
+  showAccount,
+}: {
+  thread: ThreadSummary;
+  account?: Account;
+  showAccount: boolean;
+}) {
   const selectedId = useMail((s) => s.selectedId);
   const selection = useMail((s) => s.selection);
   const clickThread = useMail((s) => s.clickThread);
@@ -126,6 +134,20 @@ function ThreadRow({ thread }: { thread: ThreadSummary }) {
       <div className="row-main">
         <div className="row-top">
           <span className="row-sender">{threadSender(thread)}</span>
+          {showAccount && account && (
+            <span
+              className="row-account"
+              style={{
+                color: account.color,
+                background: `${account.color}18`,
+                borderColor: `${account.color}3d`,
+              }}
+              data-tip={`Почта: ${account.name} · ${account.email}`}
+            >
+              <span className="row-account-dot" style={{ background: account.color }} />
+              {account.name}
+            </span>
+          )}
           {thread.hasAttachments && (
             <Icon name="paperclip" size={11} style={{ color: "var(--text-4)", flex: "none" }} />
           )}
@@ -201,6 +223,7 @@ export function ThreadList() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const unreadCount = useMemo(() => threads.filter((t) => t.unread).length, [threads]);
+  const showAccount = !accountId && accounts.length > 1;
 
   const title = useMemo(() => {
     if (TITLES[view]) {
@@ -338,7 +361,11 @@ export function ThreadList() {
                     transform: `translateY(${item.start}px)`,
                   }}
                 >
-                  <ThreadRow thread={thread} />
+                  <ThreadRow
+                    thread={thread}
+                    account={accounts.find((a) => a.id === thread.accountId)}
+                    showAccount={showAccount}
+                  />
                 </div>
               );
             })}
