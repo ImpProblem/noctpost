@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
-import { applyUpdate, checkForUpdate } from "../lib/updater";
+import { checkForUpdate, downloadUpdate, installDownloaded } from "../lib/updater";
 import {
   formatSnooze,
   forwardBlock,
@@ -13,6 +13,7 @@ import type {
   AccountViewCount,
   Folder,
   NewRule,
+  PersonSuggestion,
   Rule,
   ThreadDetail,
   ThreadSummary,
@@ -96,6 +97,16 @@ interface MailState {
   sendComposer: () => Promise<void>;
   sidebarCollapsed: boolean;
   toggleSidebar: () => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  /** Left panel shows mail navigation or the address book. */
+  workspaceTab: "mail" | "contacts";
+  setWorkspaceTab: (tab: "mail" | "contacts") => void;
+  contacts: PersonSuggestion[];
+  contactsLoading: boolean;
+  contactQuery: string;
+  contactEmail: string | null;
+  loadContacts: (query?: string) => Promise<void>;
+  selectContact: (email: string | null) => void;
   notificationsEnabled: boolean;
   setNotifications: (enabled: boolean) => void;
   contextMenu: { x: number; y: number; items: ContextMenuItem[] } | null;
@@ -104,12 +115,11 @@ interface MailState {
   trash: (id: string) => Promise<void>;
   syncAccount: (id: string) => Promise<void>;
   updateVersion: string | null;
-  updateNotes: string;
-  updateChecking: boolean;
-  updateInstalling: boolean;
+  updateStatus: "idle" | "checking" | "available" | "downloading" | "ready" | "installing" | "error";
   updateProgress: number | null;
   updateError: string | null;
   checkUpdate: (silent?: boolean) => Promise<void>;
+  downloadUpdate: () => Promise<void>;
   installUpdate: () => Promise<void>;
   openSnooze: (ids?: string[]) => void;
   closeSnooze: () => void;
@@ -301,11 +311,14 @@ export const useMail = create<MailState>((set, get) => {
     rulesOpen: false,
     composer: null,
     sidebarCollapsed: false,
+    workspaceTab: "mail",
+    contacts: [],
+    contactsLoading: false,
+    contactQuery: "",
+    contactEmail: null,
     contextMenu: null,
     updateVersion: null,
-    updateNotes: "",
-    updateChecking: false,
-    updateInstalling: false,
+    updateStatus: "idle",
     updateProgress: null,
     updateError: null,
     notificationsEnabled: (() => {
@@ -401,35 +414,43 @@ export const useMail = create<MailState>((set, get) => {
     },
 
     checkUpdate: async (silent = false) => {
-      if (get().updateChecking || get().updateInstalling) return;
-      set({ updateChecking: true, updateError: null });
+      if (get().updateStatus === "checking" || get().updateStatus === "downloading" || get().updateStatus === "installing") return;
+      set({ updateStatus: "checking", updateError: null });
       try {
         const available = await checkForUpdate();
         if (available) {
-          set({
-            updateVersion: available.version,
-            updateNotes: available.notes,
-            updateChecking: false,
-          });
+          set({ updateVersion: available.version, updateStatus: "available" });
           if (!silent) get().pushToast(`Доступно обновление ${available.version}`);
         } else {
-          set({ updateVersion: null, updateChecking: false });
+          set({ updateVersion: null, updateStatus: "idle" });
           if (!silent) get().pushToast("У вас последняя версия");
         }
       } catch (error) {
-        set({ updateChecking: false, updateError: String(error) });
+        set({ updateStatus: "error", updateError: String(error) });
         if (!silent) get().pushToast("Не удалось проверить обновления");
       }
     },
 
-    installUpdate: async () => {
-      if (get().updateInstalling) return;
-      set({ updateInstalling: true, updateProgress: null, updateError: null });
+    downloadUpdate: async () => {
+      if (get().updateStatus !== "available") return;
+      set({ updateStatus: "downloading", updateProgress: null, updateError: null });
       try {
-        await applyUpdate((percent) => set({ updateProgress: percent }));
-        set({ updateInstalling: false });
+        await downloadUpdate((percent) => set({ updateProgress: percent }));
+        set({ updateStatus: "ready", updateProgress: 100 });
+        get().pushToast("Обновление скачано — нажмите на версию, чтобы установить");
       } catch (error) {
-        set({ updateInstalling: false, updateError: String(error) });
+        set({ updateStatus: "error", updateError: String(error) });
+        get().pushToast("Не удалось скачать обновление");
+      }
+    },
+
+    installUpdate: async () => {
+      if (get().updateStatus !== "ready") return;
+      set({ updateStatus: "installing" });
+      try {
+        await installDownloaded();
+      } catch (error) {
+        set({ updateStatus: "error", updateError: String(error) });
         get().pushToast("Обновление не установилось");
       }
     },
@@ -452,6 +473,39 @@ export const useMail = create<MailState>((set, get) => {
         // private mode, ignore
       }
     },
+
+    setSidebarCollapsed: (collapsed) => {
+      set({ sidebarCollapsed: collapsed });
+      try {
+        localStorage.setItem("noct.sidebar", collapsed ? "collapsed" : "open");
+      } catch {
+        // private mode, ignore
+      }
+    },
+
+    setWorkspaceTab: (tab) => {
+      set({ workspaceTab: tab });
+      // The contact list needs width; a collapsed strip cannot show it.
+      if (tab === "contacts") {
+        if (get().sidebarCollapsed) get().setSidebarCollapsed(false);
+        if (get().contacts.length === 0) void get().loadContacts();
+      }
+    },
+
+    loadContacts: async (query) => {
+      const nextQuery = query ?? get().contactQuery;
+      set({ contactQuery: nextQuery, contactsLoading: true });
+      try {
+        const contacts = await api.suggestPeople(nextQuery, 400);
+        set({ contacts, contactsLoading: false });
+        const selected = get().contactEmail;
+        if (!selected && contacts[0]) set({ contactEmail: contacts[0].email });
+      } catch {
+        set({ contacts: [], contactsLoading: false });
+      }
+    },
+
+    selectContact: (email) => set({ contactEmail: email }),
 
     openSettings: () => set({ settingsOpen: true }),
     closeSettings: () => set({ settingsOpen: false }),

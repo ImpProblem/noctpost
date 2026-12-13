@@ -10,9 +10,9 @@ import { AddAccountDialog } from "./components/AddAccountDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { ContextMenu } from "./components/ContextMenu";
 import { Composer } from "./components/Composer";
+import { ContactsView } from "./components/ContactsView";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { LogoMark } from "./components/Icon";
-import { Rail } from "./components/Rail";
 import { Reader } from "./components/Reader";
 import { RulesDialog } from "./components/RulesDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -31,6 +31,7 @@ export default function App() {
   const ready = useMail((s) => s.ready);
   const init = useMail((s) => s.init);
   const collapsed = useMail((s) => s.sidebarCollapsed);
+  const workspaceTab = useMail((s) => s.workspaceTab);
   const view = useMail((s) => s.view);
   const folders = useMail((s) => s.folders);
   const threads = useMail((s) => s.threads);
@@ -165,9 +166,10 @@ export default function App() {
     <div className={`app-shell${collapsed ? " sidebar-collapsed" : ""}`}>
       <div className="window-drag" data-tauri-drag-region aria-hidden="true" />
       <div className="workspace">
-        <Rail />
         <Sidebar />
-        {mergedEmpty ? (
+        {workspaceTab === "contacts" ? (
+          <ContactsView />
+        ) : mergedEmpty ? (
           <EmptyWorkspace />
         ) : (
           <>

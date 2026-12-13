@@ -64,15 +64,15 @@ kbd {
 }
 
 /* The window has no title bar: a transparent strip keeps drag and the
-   macOS traffic lights sit above the rail and the sidebar. */
+   macOS traffic lights sit above the sidebar. */
 /* Dragging is handled by Tauri's data-tauri-drag-region on the headers and
    this top strip; no CSS app-region, so child buttons stay clickable. */
 .window-drag {
   position: absolute;
   top: 0;
   left: 0;
-  width: calc(var(--rail-w) + var(--sidebar-w));
-  height: 8px;
+  width: var(--sidebar-w);
+  height: 2px;
   z-index: 30;
 }
 
@@ -121,71 +121,6 @@ html.platform-mac .window-drag {
   display: flex;
 }
 
-.rail {
-  width: var(--rail-w);
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 10px 0 8px;
-  background: var(--app);
-  border-right: 1px solid var(--border);
-}
-
-/* Traffic lights live above the rail on macOS. */
-html.platform-mac .rail {
-  padding-top: 46px;
-}
-
-.rail-btn {
-  width: 36px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  color: var(--text-3);
-  transition: background 110ms ease, color 110ms ease;
-  position: relative;
-}
-
-.rail-btn:hover {
-  background: var(--hover);
-  color: var(--text-2);
-}
-
-.rail-btn.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.rail-btn .rail-badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 13px;
-  height: 13px;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--accent);
-  color: #140d22;
-  font-size: 9px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-}
-
-.rail-spacer {
-  flex: 1;
-}
-
-.rail-sep {
-  width: 20px;
-  height: 1px;
-  background: var(--border);
-  margin: 4px 0;
-}
-
 /* ---------------------------------------------------------------- sidebar */
 
 .sidebar {
@@ -202,9 +137,148 @@ html.platform-mac .sidebar {
   padding-top: 44px;
 }
 
+.side-top {
+  flex: none;
+}
+
+.side-tabs {
+  display: flex;
+  gap: 3px;
+  margin: 2px 10px 8px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border-soft);
+}
+
+.side-tab {
+  flex: 1;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 520;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.side-tab:hover {
+  color: var(--text-2);
+}
+
+.side-tab.active {
+  background: var(--active);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.side-tab-count {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 9.5px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .side-search-row {
   flex: none;
-  padding: 2px 10px 8px;
+  padding: 0 10px 8px;
+}
+
+.side-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+/* The "Установить" chip needs the room; the action buttons shrink to icons. */
+.side-actions.compact .side-action span:last-child {
+  display: none;
+}
+
+.side-action {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: 6px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.side-action:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-action:disabled {
+  opacity: 0.55;
+}
+
+.version-chip {
+  height: 24px;
+  min-width: 40px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--text-3);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: color 110ms ease, border-color 110ms ease, background 110ms ease;
+}
+
+.version-chip:hover:not(:disabled) {
+  color: var(--text-2);
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.version-chip:disabled {
+  cursor: default;
+}
+
+.version-chip.has-update {
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+.version-chip.has-update::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.version-chip.ready {
+  color: #140d22;
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 650;
+  animation: pulse 1400ms ease-in-out infinite;
+}
+
+.version-chip.ready:hover:not(:disabled) {
+  background: var(--accent-strong);
+  color: #140d22;
 }
 
 .side-search-line {
@@ -415,38 +489,31 @@ html.platform-mac .sidebar {
   display: block;
 }
 
-.side-add {
-  width: 100%;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  border-radius: var(--radius-sm);
-  color: var(--text-3);
-  font-size: 12.5px;
-  border: 1px dashed var(--border);
-  transition: color 110ms ease, border-color 110ms ease;
-}
-
-.side-add:hover {
-  color: var(--text-2);
-  border-color: var(--border-strong);
-}
-
-.side-footer {
-  padding: 8px;
-  border-top: 1px solid var(--border);
-}
-
 /* Collapsed sidebar: icons only. */
 .sidebar.collapsed {
   width: 56px;
+  align-items: center;
   padding-top: 10px;
 }
 
+html.platform-mac .sidebar.collapsed {
+  padding-top: 44px;
+}
+
 .app-shell.sidebar-collapsed .window-drag {
-  width: calc(var(--rail-w) + 56px);
+  width: 56px;
+}
+
+.side-spacer {
+  flex: 1;
+}
+
+.collapsed-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
 }
 
 .collapsed-top {
@@ -518,12 +585,291 @@ html.platform-mac .sidebar {
   font-weight: 700;
 }
 
-.rail-logo {
+.collapsed-account.active {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px var(--side);
+}
+
+.collapsed-version {
+  margin-top: 6px;
   display: grid;
   place-items: center;
-  margin-top: 7px;
-  padding: 2px;
-  opacity: 0.92;
+}
+
+.collapsed-version .version-chip {
+  min-width: 0;
+  width: 40px;
+  padding: 0 2px;
+  font-size: 8.5px;
+  letter-spacing: -0.02em;
+}
+
+.collapsed-version .version-chip.ready {
+  width: 44px;
+  font-size: 8px;
+}
+
+/* Contacts in the sidebar */
+.side-contacts {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.side-contact-filter {
+  flex: none;
+  height: 30px;
+  margin: 8px 10px 4px;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text-3);
+  transition: border-color 120ms ease;
+}
+
+.side-contact-filter:focus-within {
+  border-color: var(--border-strong);
+}
+
+.side-contact-filter input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.side-contact-filter input::placeholder {
+  color: var(--text-4);
+}
+
+.contact-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  text-align: left;
+  transition: background 100ms ease;
+}
+
+.contact-row:hover {
+  background: var(--hover);
+}
+
+.contact-row.active {
+  background: var(--active);
+}
+
+.contact-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 650;
+  flex: none;
+}
+
+.contact-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.contact-name {
+  font-size: 12.5px;
+  color: var(--text);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contact-email {
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contact-count {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--text-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.side-empty {
+  padding: 20px 12px;
+  color: var(--text-4);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------ contacts pane */
+
+.contacts-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--reader);
+}
+
+.contacts-header {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.contacts-header-title {
+  font-size: 14.5px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+
+.contacts-header-count {
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.contacts-header .spacer {
+  flex: 1;
+  align-self: stretch;
+}
+
+.contacts-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+.contact-card-lg {
+  width: min(430px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 34px 32px 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.012));
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+}
+
+.contact-avatar-lg {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 24px;
+  font-weight: 650;
+  margin-bottom: 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.contact-name-lg {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  text-align: center;
+  word-break: break-word;
+}
+
+.contact-email-lg {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  word-break: break-all;
+  text-align: center;
+}
+
+.contact-meta {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-4);
+}
+
+.contact-stats {
+  display: flex;
+  gap: 30px;
+  margin: 22px 0;
+  padding: 13px 24px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.contact-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.contact-stat-value {
+  font-size: 18px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+
+.contact-stat-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-4);
+}
+
+.contact-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.contacts-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-4);
+  text-align: center;
+}
+
+.contacts-empty-title {
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.contacts-empty-hint {
+  max-width: 300px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* ------------------------------------------------------------- list pane */
@@ -1998,6 +2344,15 @@ html.platform-mac .sidebar {
   :root {
     --sidebar-w: 214px;
     --list-w: 360px;
+  }
+
+  /* Keep the action row on one line; the icons still carry tooltips. */
+  .side-action span:last-child {
+    display: none;
+  }
+
+  .side-action {
+    padding: 0 8px;
   }
 }
 

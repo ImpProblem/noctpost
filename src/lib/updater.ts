@@ -16,14 +16,14 @@ export async function checkForUpdate(): Promise<AvailableUpdate | null> {
   return { version: pending.version, notes: pending.body ?? "" };
 }
 
-export async function applyUpdate(
+export async function downloadUpdate(
   onProgress: (percent: number | null) => void,
 ): Promise<void> {
   if (!pending) throw new Error("обновление не найдено");
   let total = 0;
   let received = 0;
 
-  await pending.downloadAndInstall((event: DownloadEvent) => {
+  await pending.download((event: DownloadEvent) => {
     if (event.event === "Started") {
       total = event.data.contentLength ?? 0;
       onProgress(total ? 0 : null);
@@ -34,6 +34,10 @@ export async function applyUpdate(
       onProgress(100);
     }
   });
+}
 
+export async function installDownloaded(): Promise<void> {
+  if (!pending) throw new Error("обновление не найдено");
+  await pending.install();
   await relaunch();
 }

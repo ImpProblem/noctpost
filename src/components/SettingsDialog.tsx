@@ -29,8 +29,7 @@ export function SettingsDialog() {
   const notificationsEnabled = useMail((s) => s.notificationsEnabled);
   const setNotifications = useMail((s) => s.setNotifications);
   const updateVersion = useMail((s) => s.updateVersion);
-  const updateChecking = useMail((s) => s.updateChecking);
-  const updateInstalling = useMail((s) => s.updateInstalling);
+  const updateStatus = useMail((s) => s.updateStatus);
   const updateProgress = useMail((s) => s.updateProgress);
   const updateError = useMail((s) => s.updateError);
   const checkUpdate = useMail((s) => s.checkUpdate);
@@ -142,25 +141,35 @@ export function SettingsDialog() {
               <div className="settings-account-text">
                 <div className="settings-account-name">Версия {APP_VERSION}</div>
                 <div className="settings-account-email">
-                  {updateInstalling
-                    ? updateProgress !== null
-                      ? `Загрузка ${updateProgress}%`
-                      : "Устанавливаем…"
-                    : updateVersion
-                      ? `Доступна ${updateVersion}`
-                      : updateChecking
-                        ? "Проверяем…"
-                        : "Проверка при запуске и по кнопке"}
+                  {updateStatus === "checking"
+                    ? "Проверяем…"
+                    : updateStatus === "downloading"
+                      ? updateProgress !== null
+                        ? `Загрузка ${updateProgress}%`
+                        : "Скачиваем…"
+                      : updateStatus === "ready"
+                        ? `Скачано ${updateVersion ?? "обновление"} — готово к установке`
+                        : updateStatus === "installing"
+                          ? "Устанавливаем…"
+                          : updateStatus === "available"
+                            ? `Доступна ${updateVersion}`
+                            : updateStatus === "error"
+                              ? "Не удалось проверить обновления"
+                              : "Проверка при запуске и по кнопке"}
                 </div>
               </div>
-              {updateVersion && !updateInstalling ? (
+              {updateStatus === "ready" ? (
                 <button className="btn primary" onClick={() => void installUpdate()}>
-                  Обновить
+                  Установить
                 </button>
               ) : (
                 <button
                   className="btn"
-                  disabled={updateChecking || updateInstalling}
+                  disabled={
+                    updateStatus === "checking" ||
+                    updateStatus === "downloading" ||
+                    updateStatus === "installing"
+                  }
                   onClick={() => void checkUpdate()}
                 >
                   <Icon name="refresh" size={12} />
