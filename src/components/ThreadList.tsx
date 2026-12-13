@@ -134,20 +134,6 @@ function ThreadRow({
       <div className="row-main">
         <div className="row-top">
           <span className="row-sender">{threadSender(thread)}</span>
-          {showAccount && account && (
-            <span
-              className="row-account"
-              style={{
-                color: account.color,
-                background: `${account.color}18`,
-                borderColor: `${account.color}3d`,
-              }}
-              data-tip={`Почта: ${account.name} · ${account.email}`}
-            >
-              <span className="row-account-dot" style={{ background: account.color }} />
-              {account.name}
-            </span>
-          )}
           {thread.hasAttachments && (
             <Icon name="paperclip" size={11} style={{ color: "var(--text-4)", flex: "none" }} />
           )}
@@ -167,6 +153,20 @@ function ThreadRow({
         <div className="row-bottom">
           {thread.unread && <span className="unread-dot" />}
           <span className="row-subject">{thread.subject}</span>
+          {showAccount && account && (
+            <span
+              className="row-account"
+              style={{
+                color: account.color,
+                background: `${account.color}18`,
+                borderColor: `${account.color}3d`,
+              }}
+              data-tip={`Почта: ${account.name} · ${account.email}`}
+            >
+              <span className="row-account-dot" style={{ background: account.color }} />
+              {account.name}
+            </span>
+          )}
           <span className="row-snippet">{thread.snippet}</span>
         </div>
       </div>

@@ -783,6 +783,13 @@ html.platform-mac .sidebar.collapsed {
   opacity: 0.55;
 }
 
+/* The refresh icon is wrapped in a span so it can spin; centre that wrapper. */
+.side-footer-btn > span,
+.collapsed-item > span {
+  display: grid;
+  place-items: center;
+}
+
 /* ------------------------------------------------------------ contacts pane */
 
 .contacts-pane {
@@ -1621,7 +1628,7 @@ html.platform-mac .sidebar.collapsed {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  flex: none;
+  flex: 0 1 auto;
   max-width: 100%;
 }
 
