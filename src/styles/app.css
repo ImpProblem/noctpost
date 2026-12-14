@@ -553,7 +553,7 @@ html.platform-mac .sidebar.collapsed {
 }
 
 .collapsed-top {
-  padding: 0 0 6px;
+  padding: 5px 0 6px;
   display: grid;
   place-items: center;
 }

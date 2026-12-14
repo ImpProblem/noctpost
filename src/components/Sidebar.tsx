@@ -167,8 +167,12 @@ export function Sidebar() {
     return (
       <aside className="sidebar collapsed">
         <div className="collapsed-top">
-          <button className="icon-btn" data-tip="Развернуть сайдбар" onClick={toggleSidebar}>
-            <Icon name="panel" size={16} />
+          <button
+            className="icon-btn side-collapse"
+            data-tip="Развернуть сайдбар"
+            onClick={toggleSidebar}
+          >
+            <Icon name="panel" size={15} />
           </button>
         </div>
 
