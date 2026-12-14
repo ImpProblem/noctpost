@@ -1086,6 +1086,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
                 let _ = window.set_focus();
             }
         }))
@@ -1143,6 +1145,20 @@ pub fn run() {
             delete_rule,
             queue_outgoing,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running noctpost");
+        .build(tauri::generate_context!())
+        .expect("error while building noctpost")
+        .run(|app, event| {
+            // Clicking the Dock icon while the window is hidden (close to
+            // background) brings it back instead of doing nothing.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }

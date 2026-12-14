@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
 import { checkForUpdate, downloadUpdate, installDownloaded } from "../lib/updater";
+import { loadSignature } from "../lib/signature";
 import {
   formatSnooze,
   forwardBlock,
@@ -146,6 +147,10 @@ interface MailState {
   untrustSender: (email: string) => void;
   notificationsEnabled: boolean;
   setNotifications: (enabled: boolean) => void;
+  soundEnabled: boolean;
+  setSound: (enabled: boolean) => void;
+  backgroundEnabled: boolean;
+  setBackground: (enabled: boolean) => void;
   contextMenu: { x: number; y: number; items: ContextMenuItem[] } | null;
   openContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void;
   closeContextMenu: () => void;
@@ -209,6 +214,7 @@ const DEFAULT_UNDO_SECONDS = 5;
 const ROW_ACTIONS_KEY = "noct.rowActions";
 const SWIPE_LEFT_KEY = "noct.swipeLeft";
 const SWIPE_RIGHT_KEY = "noct.swipeRight";
+const TABS_KEY = "noct.tabs";
 
 type UndoKind = "archive" | "trash" | "read" | "star" | "selection";
 
@@ -259,6 +265,56 @@ function loadSwipeAction(key: string, fallback: SwipeAction): SwipeAction {
     // private mode, ignore
   }
   return fallback;
+}
+
+interface SavedTabs {
+  tabs: string[];
+  active: string | null;
+  titles: Record<string, string>;
+}
+
+function loadTabs(): SavedTabs {
+  try {
+    const raw = localStorage.getItem(TABS_KEY);
+    if (!raw) return { tabs: [], active: null, titles: {} };
+    const parsed = JSON.parse(raw) as Partial<SavedTabs>;
+    const tabs = Array.isArray(parsed.tabs)
+      ? parsed.tabs.filter((id): id is string => typeof id === "string").slice(0, 12)
+      : [];
+    const titles: Record<string, string> = {};
+    if (parsed.titles && typeof parsed.titles === "object") {
+      for (const id of tabs) {
+        const title = (parsed.titles as Record<string, unknown>)[id];
+        if (typeof title === "string" && title.trim()) titles[id] = title;
+      }
+    }
+    const active =
+      typeof parsed.active === "string" && tabs.includes(parsed.active)
+        ? parsed.active
+        : null;
+    return { tabs, active, titles };
+  } catch {
+    return { tabs: [], active: null, titles: {} };
+  }
+}
+
+function loadSound(): boolean {
+  try {
+    return localStorage.getItem("noct.sound") !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function loadBackground(): boolean {
+  try {
+    const raw = localStorage.getItem("noct.background");
+    if (raw === "on") return true;
+    if (raw === "off") return false;
+  } catch {
+    // private mode, ignore
+  }
+  return typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
 }
 
 function loadRowActions(): boolean {
@@ -514,6 +570,8 @@ export const useMail = create<MailState>((set, get) => {
         return true;
       }
     })(),
+    soundEnabled: loadSound(),
+    backgroundEnabled: loadBackground(),
     undoSeconds: loadUndoSeconds(),
     rowActions: loadRowActions(),
     swipeLeft: loadSwipeAction(SWIPE_LEFT_KEY, "archive"),
@@ -521,6 +579,9 @@ export const useMail = create<MailState>((set, get) => {
     toasts: [],
 
     init: async () => {
+      // Read this before anything can select a thread and overwrite the
+      // persisted strip through the store subscription.
+      const savedTabs = loadTabs();
       const boot = await api.bootstrap();
       set({
         accounts: boot.accounts,
@@ -539,7 +600,13 @@ export const useMail = create<MailState>((set, get) => {
           }
         })(),
       });
-      if (threads[0]) await selectSingle(threads[0].id);
+      if (savedTabs.tabs.length > 0) {
+        const titles: Record<string, string> = {};
+        for (const id of savedTabs.tabs) titles[id] = savedTabs.titles[id] ?? "Письмо";
+        set({ openTabs: savedTabs.tabs, tabTitles: titles });
+      }
+      if (savedTabs.active) await get().select(savedTabs.active);
+      else if (threads[0]) await selectSingle(threads[0].id);
       if (boot.accounts.some((a) => (a.imapHost || a.provider === "gmail") && a.lastSyncAt === 0))
         void get().sync();
       void get().checkUpdate(true);
@@ -709,6 +776,24 @@ export const useMail = create<MailState>((set, get) => {
       set({ notificationsEnabled: enabled });
       try {
         localStorage.setItem("noct.notify", enabled ? "on" : "off");
+      } catch {
+        // ignore
+      }
+    },
+
+    setSound: (enabled) => {
+      set({ soundEnabled: enabled });
+      try {
+        localStorage.setItem("noct.sound", enabled ? "on" : "off");
+      } catch {
+        // ignore
+      }
+    },
+
+    setBackground: (enabled) => {
+      set({ backgroundEnabled: enabled });
+      try {
+        localStorage.setItem("noct.background", enabled ? "on" : "off");
       } catch {
         // ignore
       }
@@ -986,6 +1071,13 @@ export const useMail = create<MailState>((set, get) => {
             );
           draft.cc = Array.from(new Set(copies)).join(", ");
         }
+      }
+
+      const signature = loadSignature(accountId).trim();
+      if (signature) {
+        draft.body = draft.body
+          ? `-- \n${signature}\n\n${draft.body}`
+          : `\n\n-- \n${signature}`;
       }
 
       persistDraft(draft);
@@ -1575,4 +1667,22 @@ export const useMail = create<MailState>((set, get) => {
       set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
     },
   };
+});
+
+// The open tab strip is small enough to keep in localStorage; it is restored
+// during `init` once the thread list is known.
+let lastTabsSnapshot = "";
+useMail.subscribe((state) => {
+  const payload = JSON.stringify({
+    tabs: state.openTabs,
+    active: state.selectedId,
+    titles: state.tabTitles,
+  });
+  if (payload === lastTabsSnapshot) return;
+  lastTabsSnapshot = payload;
+  try {
+    localStorage.setItem(TABS_KEY, payload);
+  } catch {
+    // private mode, ignore
+  }
 });

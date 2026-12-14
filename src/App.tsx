@@ -104,6 +104,37 @@ export default function App() {
     };
   }, []);
 
+  // Closing the window keeps the client alive on macOS: IDLE continues and
+  // notifications keep working. ⌘Q still quits the app.
+  useEffect(() => {
+    if (!isTauri) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void getCurrentWindow()
+      .onCloseRequested(async (event) => {
+        const state = useMail.getState();
+        if (!/Mac/i.test(navigator.userAgent) || !state.backgroundEnabled) return;
+        event.preventDefault();
+        await getCurrentWindow().hide();
+        try {
+          if (!localStorage.getItem("noct.bgHint")) {
+            localStorage.setItem("noct.bgHint", "1");
+            state.pushToast("noctpost остаётся в фоне. ⌘Q — выйти совсем");
+          }
+        } catch {
+          // private mode, ignore
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   // IMAP IDLE: the Rust side pushes this when any inbox changes.
   useEffect(() => {
     if (!isTauri) return;
@@ -147,7 +178,7 @@ export default function App() {
           .catch(() => false);
         if (!enabled || focused) return;
 
-        playNewMailSound();
+        if (enabled && useMail.getState().soundEnabled) playNewMailSound();
 
         void (async () => {
           let granted = await isPermissionGranted();

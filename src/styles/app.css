@@ -2584,6 +2584,30 @@ body.resizing iframe {
   color: var(--text-4);
 }
 
+.field textarea {
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+  resize: vertical;
+  min-height: 60px;
+  transition: border-color 110ms ease, box-shadow 110ms ease;
+}
+
+.field textarea:focus {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
+}
+
+.field textarea::placeholder {
+  color: var(--text-4);
+}
+
 .dialog-note {
   display: flex;
   align-items: center;

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { APP_VERSION } from "../lib/app-info";
 import { isTauri } from "../lib/api";
 import { playNewMailSound } from "../lib/notify-sound";
+import { loadSignature, saveSignature } from "../lib/signature";
 import { useMail } from "../state/store";
 import type { SwipeAction } from "../state/store";
 import { Icon } from "./Icon";
@@ -44,6 +45,8 @@ const SWIPE_LABELS: Record<SwipeAction, string> = {
   snooze: "Отложить",
 };
 
+const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
+
 export function SettingsDialog() {
   const open = useMail((s) => s.settingsOpen);
   const close = useMail((s) => s.closeSettings);
@@ -56,6 +59,10 @@ export function SettingsDialog() {
   const syncing = useMail((s) => s.syncing);
   const notificationsEnabled = useMail((s) => s.notificationsEnabled);
   const setNotifications = useMail((s) => s.setNotifications);
+  const soundEnabled = useMail((s) => s.soundEnabled);
+  const setSound = useMail((s) => s.setSound);
+  const backgroundEnabled = useMail((s) => s.backgroundEnabled);
+  const setBackground = useMail((s) => s.setBackground);
   const updateVersion = useMail((s) => s.updateVersion);
   const updateStatus = useMail((s) => s.updateStatus);
   const updateProgress = useMail((s) => s.updateProgress);
@@ -83,6 +90,7 @@ export function SettingsDialog() {
     smtpHost: "",
     smtpPort: "465",
     password: "",
+    signature: "",
   });
   const [editError, setEditError] = useState<string | null>(null);
   const [editBusy, setEditBusy] = useState(false);
@@ -109,6 +117,7 @@ export function SettingsDialog() {
       setEditError(error);
       return;
     }
+    saveSignature(editAccount, editForm.signature);
     setEditAccount(null);
   };
 
@@ -194,6 +203,7 @@ export function SettingsDialog() {
                             smtpHost: account.smtpHost,
                             smtpPort: String(account.smtpPort),
                             password: "",
+                            signature: loadSignature(account.id),
                           });
                           setEditError(null);
                         }}
@@ -292,6 +302,21 @@ export function SettingsDialog() {
                           />
                         </label>
                       </div>
+                      <div className="field">
+                        <label htmlFor="acc-signature">Подпись</label>
+                        <textarea
+                          id="acc-signature"
+                          rows={3}
+                          value={editForm.signature}
+                          placeholder="Добавляется в новые письма и ответы"
+                          onChange={(event) =>
+                            setEditForm((prev) => ({
+                              ...prev,
+                              signature: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
                       {editError && (
                         <div className="dialog-error settings-password-error">{editError}</div>
                       )}
@@ -366,12 +391,60 @@ export function SettingsDialog() {
                   </span>
                 </button>
               </div>
+
+              <div className="settings-account">
+                <div className="settings-account-text">
+                  <div className="settings-account-name">Звук</div>
+                  <div className="settings-account-email">
+                    Совиный крик при новом письме, когда окно не в фокусе
+                  </div>
+                </div>
+                <button
+                  className={`toggle${soundEnabled ? " on" : ""}`}
+                  data-tip={soundEnabled ? "Выключить звук" : "Включить звук"}
+                  onClick={() => setSound(!soundEnabled)}
+                >
+                  <span className="toggle-track">
+                    <span className="toggle-knob" />
+                  </span>
+                </button>
+              </div>
             </div>
           )}
 
           {tab === "behavior" && (
             <div className="settings-section">
-              <div className="settings-label">Список писем</div>
+              {IS_MAC && (
+                <>
+                  <div className="settings-label">Приложение</div>
+                  <div className="settings-account">
+                    <div className="settings-account-text">
+                      <div className="settings-account-name">Оставаться в фоне</div>
+                      <div className="settings-account-email">
+                        Закрытие окна прячет его: синхронизация и уведомления работают
+                        дальше. Выйти совсем — ⌘Q.
+                      </div>
+                    </div>
+                    <button
+                      className={`toggle${backgroundEnabled ? " on" : ""}`}
+                      data-tip={
+                        backgroundEnabled
+                          ? "Закрывать в фон"
+                          : "Выходить при закрытии окна"
+                      }
+                      onClick={() => setBackground(!backgroundEnabled)}
+                    >
+                      <span className="toggle-track">
+                        <span className="toggle-knob" />
+                      </span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              <div className="settings-label" style={IS_MAC ? { marginTop: 18 } : undefined}>
+                Список писем
+              </div>
               <div className="settings-account">
                 <div className="settings-account-text">
                   <div className="settings-account-name">Кнопки при наведении</div>

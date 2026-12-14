@@ -42,7 +42,13 @@ export function Composer() {
     if (!open || minimized) return;
     const id = window.setTimeout(() => {
       if (toRef.current && !toRef.current.value) toRef.current.focus();
-      else bodyRef.current?.focus();
+      else if (bodyRef.current) {
+        bodyRef.current.focus();
+        // Replies start above the quote/signature, not after them.
+        if (draft.mode !== "new" || draft.body.startsWith("\n\n-- ")) {
+          bodyRef.current.setSelectionRange(0, 0);
+        }
+      }
     }, 30);
 
     const onKey = (event: KeyboardEvent) => {
