@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMail } from "../state/store";
 import type { Message } from "../types";
 import { HtmlBody } from "./HtmlBody";
+import { Icon } from "./Icon";
 
 /** Text fallback, or the sandboxed HTML view with a per-message switch. */
 export function MessageBody({ message }: { message: Message }) {
@@ -9,6 +10,7 @@ export function MessageBody({ message }: { message: Message }) {
   const sender = message.from.email.toLowerCase();
   const trusted = useMail((s) => s.trustedSenders.includes(sender));
   const trustSender = useMail((s) => s.trustSender);
+  const untrustSender = useMail((s) => s.untrustSender);
   const [asText, setAsText] = useState(false);
   const [images, setImages] = useState(trusted);
 
@@ -54,12 +56,17 @@ export function MessageBody({ message }: { message: Message }) {
           </button>
         )}
         {!asText && trusted && (
-          <span
+          <button
             className="chip active"
-            data-tip="Этот отправитель в списке доверенных: картинки загружаются всегда"
+            data-tip="Картинки загружаются автоматически. Нажмите, чтобы вернуть блокировку"
+            onClick={() => {
+              untrustSender(message.from.email);
+              setImages(false);
+            }}
           >
             Картинки всегда
-          </span>
+            <Icon name="x" size={10} />
+          </button>
         )}
       </div>
 
