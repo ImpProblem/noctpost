@@ -23,10 +23,10 @@ const STYLES = `
   h1, h2, h3 { font-size: 16px; line-height: 1.3; margin: 12px 0 6px; }
 `;
 
-function buildDocument(html: string, allowImages: boolean): string {
+function buildDocument(html: string, allowImages: boolean, nonce: string): string {
   // No scripts, ever. Remote images only when the user opts in.
   const images = allowImages ? "http: https: data: cid:" : "data: cid:";
-  const csp = `default-src 'none'; img-src ${images}; style-src 'unsafe-inline'; font-src data:; media-src 'none';`;
+  const csp = `default-src 'none'; img-src ${images}; style-src 'unsafe-inline'; font-src data:; media-src 'none'; script-src 'nonce-${nonce}';`;
   // Emails often ship a full `<html><head><body>` document. Embedding that
   // inside another body makes WebKit parse a document within a document, and
   // a body measured before that settles comes out nearly empty. Normalising
@@ -47,9 +47,25 @@ function buildDocument(html: string, allowImages: boolean): string {
     // Fall back to the raw markup; the iframe is sandboxed either way.
   }
   const bodyAttr = bodyStyle ? ` style="${bodyStyle.replace(/"/g, "&quot;")}"` : "";
+  // Link clicks must be caught inside the frame: WKWebView does not reliably
+  // deliver sandboxed frame clicks to listeners installed by the parent.
+  const bridge = `<script nonce="${nonce}">
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      var anchor = target && target.closest ? target.closest("a[href]") : null;
+      if (!anchor) return;
+      var href = anchor.getAttribute("href") || "";
+      if (!href || href.charAt(0) === "#") return;
+      var url = anchor.href;
+      if (!/^(https?:|mailto:|tel:)/i.test(url)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      window.parent.postMessage({ __noctLink: url }, "*");
+    }, true);
+  </script>`;
   return `<!doctype html><html><head><base target="_blank">
     <meta http-equiv="Content-Security-Policy" content="${csp}">
-    <style>${STYLES}</style>${head}</head><body${bodyAttr}>${body}</body></html>`;
+    <style>${STYLES}</style>${head}</head><body${bodyAttr}>${body}${bridge}</body></html>`;
 }
 
 /**
@@ -60,7 +76,14 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(120);
   const [revision, setRevision] = useState(0);
-  const doc = buildDocument(html, allowImages);
+  const nonceRef = useRef("");
+  if (!nonceRef.current) {
+    nonceRef.current =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : Math.random().toString(36).slice(2);
+  }
+  const doc = buildDocument(html, allowImages, nonceRef.current);
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -90,8 +113,18 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
     });
     void document.fonts?.ready.then(update).catch(() => {});
 
-    // Sandboxed frames never hand a click to the system browser; open links
-    // ourselves so a click behaves like a mail client, not like a dead link.
+    // The injected script posts the clicked link out of the frame; opening it
+    // here keeps the sandbox in charge of the email HTML itself.
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frame.contentWindow) return;
+      const payload = event.data as { __noctLink?: unknown } | null;
+      const url = typeof payload?.__noctLink === "string" ? payload.__noctLink : "";
+      if (/^(https?:|mailto:|tel:)/i.test(url)) void openExternal(url);
+    };
+    window.addEventListener("message", onMessage);
+
+    // Fallback for a frame whose injected script was blocked by a stricter
+    // CSP: the parent can still see same-origin clicks.
     const onClick = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
@@ -116,6 +149,7 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
         image.removeEventListener("load", update);
         image.removeEventListener("error", update);
       });
+      window.removeEventListener("message", onMessage);
       document.removeEventListener("click", onClick, true);
       observer?.disconnect();
     };
@@ -125,7 +159,7 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
     <iframe
       ref={frameRef}
       className="html-frame"
-      sandbox="allow-same-origin"
+      sandbox="allow-scripts allow-same-origin"
       srcDoc={doc}
       style={{ height }}
       onLoad={() => setRevision((value) => value + 1)}

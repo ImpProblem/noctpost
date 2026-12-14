@@ -14,5 +14,8 @@ export async function openExternal(url: string): Promise<void> {
     await api.openExternal(url);
   } catch (error) {
     console.error("не удалось открыть ссылку", error);
+    // Surface the failure instead of a click that silently does nothing.
+    const { useMail } = await import("../state/store");
+    useMail.getState().pushToast("Не удалось открыть ссылку");
   }
 }
