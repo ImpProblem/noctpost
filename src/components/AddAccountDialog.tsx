@@ -5,6 +5,7 @@ import type { NewAccountInput } from "../types";
 import { Icon } from "./Icon";
 
 const EMPTY = {
+  provider: "custom" as Provider,
   name: "",
   email: "",
   password: "",
@@ -12,6 +13,53 @@ const EMPTY = {
   imapPort: "993",
   smtpHost: "smtp.spaceweb.ru",
   smtpPort: "465",
+};
+
+type Provider = "custom" | "yandex" | "mailru" | "gmail";
+
+const PRESETS: Record<
+  Provider,
+  {
+    label: string;
+    hint: string;
+    imapHost: string;
+    imapPort: string;
+    smtpHost: string;
+    smtpPort: string;
+  }
+> = {
+  custom: {
+    label: "Другой (вручную)",
+    hint: "SSL/TLS. Серверы и порты укажите вручную.",
+    imapHost: "",
+    imapPort: "993",
+    smtpHost: "",
+    smtpPort: "465",
+  },
+  yandex: {
+    label: "Яндекс Почта",
+    hint: "Включите IMAP в Яндексе и создайте пароль приложения.",
+    imapHost: "imap.yandex.ru",
+    imapPort: "993",
+    smtpHost: "smtp.yandex.ru",
+    smtpPort: "465",
+  },
+  mailru: {
+    label: "Mail.ru",
+    hint: "Включите IMAP в Mail.ru и создайте пароль приложения.",
+    imapHost: "imap.mail.ru",
+    imapPort: "993",
+    smtpHost: "smtp.mail.ru",
+    smtpPort: "465",
+  },
+  gmail: {
+    label: "Gmail",
+    hint: "Можно по паролю приложения или кнопкой «Почта Google» ниже.",
+    imapHost: "imap.gmail.com",
+    imapPort: "993",
+    smtpHost: "smtp.gmail.com",
+    smtpPort: "465",
+  },
 };
 
 export function AddAccountDialog() {
@@ -97,6 +145,41 @@ export function AddAccountDialog() {
         </div>
 
         <div className="dialog-body">
+          <div className="field">
+            <label htmlFor="acc-provider">Сервис</label>
+            <select
+              id="acc-provider"
+              value={form.provider}
+              onChange={(event) => {
+                const provider = event.target.value as Provider;
+                const preset = PRESETS[provider];
+                setForm((prev) => ({
+                  ...prev,
+                  provider,
+                  ...(provider === "custom"
+                    ? {}
+                    : {
+                        imapHost: preset.imapHost,
+                        imapPort: preset.imapPort,
+                        smtpHost: preset.smtpHost,
+                        smtpPort: preset.smtpPort,
+                      }),
+                }));
+              }}
+            >
+              {(Object.keys(PRESETS) as Provider[]).map((provider) => (
+                <option key={provider} value={provider}>
+                  {PRESETS[provider].label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="dialog-note">
+            <Icon name="bolt" size={12} />
+            {PRESETS[form.provider].hint}
+          </div>
+
           <div className="form-row">
             <div className="field">
               <label htmlFor="acc-name">Название</label>

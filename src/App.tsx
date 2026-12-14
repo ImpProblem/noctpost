@@ -200,9 +200,19 @@ export default function App() {
           state.paletteOpen ||
           state.composer,
       );
-      if (!hasDialog) return;
+      const hasListTarget = state.selection.length > 0 || Boolean(state.selectedId);
+      const fullscreen = document.documentElement.classList.contains("window-fullscreen");
+      if (!hasDialog && !hasListTarget && !fullscreen) return;
       event.preventDefault();
       event.stopImmediatePropagation();
+
+      if (!hasDialog && !hasListTarget) return;
+
+      if (!hasDialog) {
+        if (state.selection.length > 0) state.clearSelection();
+        else void state.select(null);
+        return;
+      }
 
       if (state.composerCloseConfirm) {
         state.cancelCloseComposer();

@@ -2481,6 +2481,28 @@ body.resizing iframe {
   transition: border-color 110ms ease, box-shadow 110ms ease;
 }
 
+.field select {
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  padding: 0 8px;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 110ms ease, box-shadow 110ms ease;
+}
+
+.field select:focus {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
+}
+
+.field select option {
+  background: #12161c;
+  color: var(--text);
+}
+
 .field input:focus {
   border-color: var(--accent-line);
   box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
