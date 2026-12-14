@@ -10,10 +10,12 @@ import { AddAccountDialog } from "./components/AddAccountDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { ContextMenu } from "./components/ContextMenu";
 import { Composer } from "./components/Composer";
+import { ComposerCloseConfirm } from "./components/ComposerCloseConfirm";
 import { ContactsView } from "./components/ContactsView";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { LogoMark } from "./components/Icon";
 import { PaneResizer } from "./components/PaneResizer";
+import { PasswordPrompt } from "./components/PasswordPrompt";
 import { Reader } from "./components/Reader";
 import { RulesDialog } from "./components/RulesDialog";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -181,6 +183,52 @@ export default function App() {
     return () => document.removeEventListener("contextmenu", handler);
   }, []);
 
+  // Escape belongs to the topmost dialog, not to native fullscreen. When no
+  // dialog is open it falls through to the list shortcut (clear selection).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const state = useMail.getState();
+      const hasDialog = Boolean(
+        state.composerCloseConfirm ||
+          state.contextMenu ||
+          state.passwordPrompt ||
+          state.snoozeOpen ||
+          state.rulesOpen ||
+          state.addOpen ||
+          state.settingsOpen ||
+          state.paletteOpen ||
+          state.composer,
+      );
+      if (!hasDialog) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      if (state.composerCloseConfirm) {
+        state.cancelCloseComposer();
+      } else if (state.contextMenu) {
+        state.closeContextMenu();
+      } else if (state.passwordPrompt) {
+        state.closePasswordPrompt();
+      } else if (state.snoozeOpen) {
+        state.closeSnooze();
+      } else if (state.rulesOpen) {
+        state.closeRules();
+      } else if (state.addOpen) {
+        state.setAddOpen(false);
+      } else if (state.settingsOpen) {
+        state.closeSettings();
+      } else if (state.paletteOpen) {
+        state.setPaletteOpen(false);
+      } else if (state.composer) {
+        if (state.composerMinimized) state.setComposerMinimized(false);
+        else state.requestCloseComposer();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
   const unreadBadge = useMail((s) =>
     s.folders.filter((folder) => folder.kind === "inbox").reduce((sum, folder) => sum + folder.unread, 0),
   );
@@ -233,7 +281,9 @@ export default function App() {
       <SnoozeDialog />
       <RulesDialog />
       <SettingsDialog />
+      <PasswordPrompt />
       <Composer />
+      <ComposerCloseConfirm />
       <Toasts />
       <ContextMenu />
       <TooltipLayer />

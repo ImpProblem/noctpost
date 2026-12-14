@@ -2549,6 +2549,16 @@ body.resizing iframe {
   opacity: 0.6;
 }
 
+.btn.danger {
+  background: rgba(255, 107, 107, 0.12);
+  border-color: rgba(255, 107, 107, 0.35);
+  color: #ffb3b3;
+}
+
+.btn.danger:hover {
+  background: rgba(255, 107, 107, 0.2);
+}
+
 .spin {
   animation: spin 900ms linear infinite;
 }
@@ -3148,6 +3158,18 @@ body.resizing iframe {
   flex-direction: column;
 }
 
+.password-dialog {
+  width: min(460px, 94vw);
+}
+
+.composer-confirm-overlay {
+  z-index: 85;
+}
+
+.composer-confirm {
+  width: min(440px, 94vw);
+}
+
 .settings-tabs {
   flex: none;
   display: flex;
@@ -3239,30 +3261,6 @@ body.resizing iframe {
   color: var(--text-4);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-}
-
-.settings-password {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 4px 10px 22px;
-}
-
-.settings-password input {
-  flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  outline: none;
-  background: rgba(255, 255, 255, 0.025);
-  color: var(--text);
-  font-size: 12.5px;
-}
-
-.settings-password input:focus {
-  border-color: var(--accent-line);
 }
 
 .settings-password-error {

@@ -112,6 +112,10 @@ interface MailState {
   removeRule: (id: string) => Promise<void>;
   composer: ComposerDraft | null;
   composerMinimized: boolean;
+  composerCloseConfirm: boolean;
+  requestCloseComposer: () => void;
+  cancelCloseComposer: () => void;
+  confirmCloseComposer: () => void;
   setComposerMinimized: (minimized: boolean) => void;
   openComposer: (
     mode: ComposeMode,
@@ -133,6 +137,9 @@ interface MailState {
   contactEmail: string | null;
   loadContacts: (query?: string) => Promise<void>;
   selectContact: (email: string | null) => void;
+  /** Account that needs a password after an auth/missing-secret failure. */
+  passwordPrompt: { accountId: string; email: string } | null;
+  closePasswordPrompt: () => void;
   /** Senders whose remote images load without the per-message click. */
   trustedSenders: string[];
   trustSender: (email: string) => void;
@@ -189,7 +196,7 @@ const DRAFT_KEY = "noct.draft";
 const TRUSTED_KEY = "noct.trusted";
 const UNDO_TTL_MS = 5000;
 
-type UndoKind = "archive" | "trash" | "read" | "star";
+type UndoKind = "archive" | "trash" | "read" | "star" | "selection";
 
 interface UndoEntry {
   id: number;
@@ -199,6 +206,8 @@ interface UndoEntry {
   previous: Record<string, boolean>;
   /// For archive/trash: the exact flags to put back on undo.
   flags: Record<string, { archived: boolean; trashed: boolean }>;
+  /// For selection: the list selection that Escape cleared.
+  selection?: { ids: string[]; anchor: string | null; selectedId: string | null };
   expiresAt: number;
 }
 
@@ -267,6 +276,12 @@ function syncErrorText(error: string): string {
   return error;
 }
 
+function needsPassword(error: string | null | undefined): boolean {
+  return /No matching entry found in secure storage|логин IMAP|AUTHENTICATIONFAILED|authentication failed|invalid credentials|LOGIN failed/i.test(
+    error ?? "",
+  );
+}
+
 function archiveDelay(): number {
   return typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -309,6 +324,7 @@ export const useMail = create<MailState>((set, get) => {
     threadIds: string[],
     previous: Record<string, boolean> = {},
     flags: Record<string, { archived: boolean; trashed: boolean }> = {},
+    selection?: { ids: string[]; anchor: string | null; selectedId: string | null },
   ): UndoEntry => {
     const now = Date.now();
     undoStack = undoStack.filter((entry) => entry.expiresAt > now);
@@ -318,6 +334,7 @@ export const useMail = create<MailState>((set, get) => {
       threadIds,
       previous,
       flags,
+      selection,
       expiresAt: now + UNDO_TTL_MS,
     };
     undoStack.push(entry);
@@ -332,6 +349,16 @@ export const useMail = create<MailState>((set, get) => {
     undoStack = undoStack.filter((item) => item.id !== entry.id);
 
     try {
+      if (entry.kind === "selection") {
+        if (entry.selection) {
+          set({
+            selection: entry.selection.ids,
+            selectionAnchor: entry.selection.anchor,
+            selectedId: entry.selection.selectedId,
+          });
+        }
+        return;
+      }
       if (entry.kind === "archive" || entry.kind === "trash") {
         if (Object.keys(entry.flags).length > 0) {
           await api.restoreThreadsExact(
@@ -400,12 +427,14 @@ export const useMail = create<MailState>((set, get) => {
     rulesOpen: false,
     composer: null,
     composerMinimized: false,
+    composerCloseConfirm: false,
     sidebarCollapsed: false,
     workspaceTab: "mail",
     contacts: [],
     contactsLoading: false,
     contactQuery: "",
     contactEmail: null,
+    passwordPrompt: null,
     trustedSenders: loadTrustedSenders(),
     contextMenu: null,
     updateVersion: null,
@@ -466,19 +495,34 @@ export const useMail = create<MailState>((set, get) => {
         const failed = reports.filter((report) => report.error);
         await get().reload();
         if (failed.length > 0) {
-          const missing = failed.filter((report) =>
-            /No matching entry found in secure storage/i.test(report.error ?? ""),
+          const accounts = get().accounts;
+          const promptReport = failed.find(
+            (report) =>
+              needsPassword(report.error) &&
+              accounts.find((account) => account.id === report.accountId)?.provider !== "gmail",
           );
-          if (missing.length > 1) {
-            get().pushToast(
-              `Нет пароля у ${missing.length} аккаунтов — задайте его в Настройках`,
-            );
-          } else if (missing.length === 1) {
-            get().pushToast(`Нет пароля у ${missing[0].email} — задайте его в Настройках`);
+          if (promptReport) {
+            set({
+              passwordPrompt: {
+                accountId: promptReport.accountId,
+                email: promptReport.email,
+              },
+            });
           } else {
-            get().pushToast(
-              `Не синхронизировано ${failed[0].email}: ${syncErrorText(failed[0].error ?? "")}`,
+            const missing = failed.filter((report) =>
+              /No matching entry found in secure storage/i.test(report.error ?? ""),
             );
+            if (missing.length > 1) {
+              get().pushToast(
+                `Нет пароля у ${missing.length} аккаунтов — задайте его в Настройках`,
+              );
+            } else if (missing.length === 1) {
+              get().pushToast(`Нет пароля у ${missing[0].email} — задайте его в Настройках`);
+            } else {
+              get().pushToast(
+                `Не синхронизировано ${failed[0].email}: ${syncErrorText(failed[0].error ?? "")}`,
+              );
+            }
           }
         } else {
           get().pushToast(fetched > 0 ? `Синхронизировано · ${fetched} писем` : "Новых писем нет");
@@ -535,7 +579,12 @@ export const useMail = create<MailState>((set, get) => {
         const report = await api.syncAccount(id);
         await get().reload();
         if (report.error) {
-          get().pushToast(`Не синхронизировано ${report.email}: ${syncErrorText(report.error)}`);
+          const account = get().accounts.find((item) => item.id === id);
+          if (needsPassword(report.error) && account?.provider !== "gmail") {
+            set({ passwordPrompt: { accountId: id, email: report.email } });
+          } else {
+            get().pushToast(`Не синхронизировано ${report.email}: ${syncErrorText(report.error)}`);
+          }
         } else {
           get().pushToast("Аккаунт синхронизирован");
         }
@@ -647,6 +696,8 @@ export const useMail = create<MailState>((set, get) => {
 
     selectContact: (email) => set({ contactEmail: email }),
 
+    closePasswordPrompt: () => set({ passwordPrompt: null }),
+
     trustSender: (email) => {
       const value = email.trim().toLowerCase();
       if (!value || get().trustedSenders.includes(value)) return;
@@ -744,6 +795,7 @@ export const useMail = create<MailState>((set, get) => {
 
     openComposer: async (mode, threadId, prefill) => {
       const seq = ++composeSeq;
+      if (get().composerCloseConfirm) set({ composerCloseConfirm: false });
       // A minimized draft is still unsaved work. Expanding it is safer than
       // replacing it with a new compose window.
       const currentDraft = get().composer;
@@ -854,7 +906,28 @@ export const useMail = create<MailState>((set, get) => {
       // Cancel a reply whose thread is still loading.
       composeSeq += 1;
       persistDraft(null);
-      set({ composer: null, composerMinimized: false });
+      set({ composer: null, composerMinimized: false, composerCloseConfirm: false });
+    },
+
+    requestCloseComposer: () => {
+      const draft = get().composer;
+      if (!draft || draft.sending) return;
+      const dirty =
+        [draft.to, draft.cc, draft.bcc, draft.subject, draft.body].some(
+          (value) => value.trim().length > 0,
+        ) || draft.attachments.length > 0;
+      if (!dirty) {
+        get().closeComposer();
+        return;
+      }
+      set({ composerCloseConfirm: true });
+    },
+
+    cancelCloseComposer: () => set({ composerCloseConfirm: false }),
+
+    confirmCloseComposer: () => {
+      set({ composerCloseConfirm: false });
+      get().closeComposer();
     },
 
     setComposerMinimized: (minimized) => set({ composerMinimized: minimized }),
@@ -871,7 +944,7 @@ export const useMail = create<MailState>((set, get) => {
 
       const snapshot: ComposerDraft = { ...draft, sending: false };
       persistDraft(null);
-      set({ composer: null, composerMinimized: false });
+      set({ composer: null, composerMinimized: false, composerCloseConfirm: false });
 
       const deliver = async () => {
         try {
@@ -1146,7 +1219,19 @@ export const useMail = create<MailState>((set, get) => {
       });
     },
 
-    clearSelection: () => set({ selection: [], selectionAnchor: null }),
+    clearSelection: () => {
+      const { selection, selectionAnchor, selectedId } = get();
+      if (selection.length === 0) {
+        set({ selection: [], selectionAnchor: null });
+        return;
+      }
+      pushUndo("selection", selection, {}, {}, {
+        ids: selection,
+        anchor: selectionAnchor,
+        selectedId,
+      });
+      set({ selection: [], selectionAnchor: null });
+    },
 
     extendSelection: async (delta) => {
       const { threads, selectedId, selectionAnchor } = get();

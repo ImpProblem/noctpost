@@ -16,7 +16,7 @@ export function Composer() {
   const draft = useMail((s) => s.composer);
   const accounts = useMail((s) => s.accounts);
   const update = useMail((s) => s.updateComposer);
-  const close = useMail((s) => s.closeComposer);
+  const requestClose = useMail((s) => s.requestCloseComposer);
   const send = useMail((s) => s.sendComposer);
   const pushToast = useMail((s) => s.pushToast);
 
@@ -46,10 +46,6 @@ export function Composer() {
     }, 30);
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        close();
-      }
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
         void send();
@@ -60,7 +56,7 @@ export function Composer() {
       window.clearTimeout(id);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, minimized, close, send]);
+  }, [open, minimized, send]);
 
   if (!draft) return null;
 
@@ -115,7 +111,7 @@ export function Composer() {
             data-tip="Закрыть"
             onClick={(event) => {
               event.stopPropagation();
-              close();
+              requestClose();
             }}
           >
             <Icon name="x" size={14} />
@@ -145,7 +141,7 @@ export function Composer() {
   };
 
   return (
-    <div className="dialog-overlay composer-overlay" onMouseDown={close}>
+    <div className="dialog-overlay composer-overlay" onMouseDown={requestClose}>
       <div className="composer" onMouseDown={(e) => e.stopPropagation()}>
         <div className="composer-head">
           <div className="dialog-icon">
@@ -159,7 +155,7 @@ export function Composer() {
           >
             <Icon name="chevron-down" size={14} />
           </button>
-          <button className="icon-btn" data-tip="Закрыть (Esc)" onClick={close}>
+          <button className="icon-btn" data-tip="Закрыть (Esc)" onClick={requestClose}>
             <Icon name="x" size={14} />
           </button>
         </div>
@@ -282,7 +278,7 @@ export function Composer() {
             <Icon name="paperclip" size={13} />
             Прикрепить
           </button>
-          <button className="btn" onClick={close} disabled={draft.sending}>
+          <button className="btn" onClick={requestClose} disabled={draft.sending}>
             Отмена
           </button>
           <button className="btn primary" onClick={() => void send()} disabled={draft.sending}>

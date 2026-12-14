@@ -37,7 +37,6 @@ export function SettingsDialog() {
   const close = useMail((s) => s.closeSettings);
   const accounts = useMail((s) => s.accounts);
   const removeAccount = useMail((s) => s.removeAccount);
-  const setAccountPassword = useMail((s) => s.setAccountPassword);
   const updateAccount = useMail((s) => s.updateAccount);
   const reconnectGmail = useMail((s) => s.reconnectGmail);
   const importDevSecrets = useMail((s) => s.importDevSecrets);
@@ -54,10 +53,6 @@ export function SettingsDialog() {
 
   const [confirming, setConfirming] = useState<string | null>(null);
   const [tab, setTab] = useState<SettingsTab>("accounts");
-  const [passwordAccount, setPasswordAccount] = useState<string | null>(null);
-  const [passwordValue, setPasswordValue] = useState("");
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordBusy, setPasswordBusy] = useState(false);
   const [gmailBusy, setGmailBusy] = useState(false);
   const [editAccount, setEditAccount] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
@@ -100,20 +95,6 @@ export function SettingsDialog() {
   const editField =
     (key: keyof typeof editForm) => (event: React.ChangeEvent<HTMLInputElement>) =>
       setEditForm((prev) => ({ ...prev, [key]: event.target.value }));
-
-  const savePassword = async () => {
-    if (!passwordAccount || !passwordValue.trim() || passwordBusy) return;
-    setPasswordBusy(true);
-    setPasswordError(null);
-    const error = await setAccountPassword(passwordAccount, passwordValue);
-    setPasswordBusy(false);
-    if (error) {
-      setPasswordError(error);
-      return;
-    }
-    setPasswordAccount(null);
-    setPasswordValue("");
-  };
 
   if (!open) return null;
 
@@ -172,40 +153,25 @@ export function SettingsDialog() {
                     </div>
                     <span className="settings-account-provider">{account.provider}</span>
                     {account.provider !== "gmail" && (
-                      <>
-                        <button
-                          className="icon-btn"
-                          data-tip="Задать или сменить пароль"
-                          onClick={() => {
-                            setPasswordAccount(account.id);
-                            setPasswordValue("");
-                            setPasswordError(null);
-                            setEditAccount(null);
-                          }}
-                        >
-                          <Icon name="key" size={14} />
-                        </button>
-                        <button
-                          className="icon-btn"
-                          data-tip="Настройки IMAP и SMTP"
-                          onClick={() => {
-                            setEditAccount(account.id);
-                            setEditForm({
-                              name: account.name,
-                              username: account.username,
-                              imapHost: account.imapHost,
-                              imapPort: String(account.imapPort),
-                              smtpHost: account.smtpHost,
-                              smtpPort: String(account.smtpPort),
-                              password: "",
-                            });
-                            setEditError(null);
-                            setPasswordAccount(null);
-                          }}
-                        >
-                          <Icon name="pencil" size={14} />
-                        </button>
-                      </>
+                      <button
+                        className="icon-btn"
+                        data-tip="Настройки IMAP и SMTP"
+                        onClick={() => {
+                          setEditAccount(account.id);
+                          setEditForm({
+                            name: account.name,
+                            username: account.username,
+                            imapHost: account.imapHost,
+                            imapPort: String(account.imapPort),
+                            smtpHost: account.smtpHost,
+                            smtpPort: String(account.smtpPort),
+                            password: "",
+                          });
+                          setEditError(null);
+                        }}
+                      >
+                        <Icon name="pencil" size={14} />
+                      </button>
                     )}
                     {isTauri && account.provider === "gmail" && (
                       <button
@@ -238,46 +204,6 @@ export function SettingsDialog() {
                       <Icon name={confirming === account.id ? "check" : "trash"} size={14} />
                     </button>
                   </div>
-
-                  {passwordAccount === account.id && (
-                    <>
-                      <div className="settings-password">
-                        <input
-                          type="password"
-                          autoFocus
-                          value={passwordValue}
-                          placeholder={`Пароль для ${account.email}`}
-                          onChange={(event) => setPasswordValue(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") void savePassword();
-                            if (event.key === "Escape") {
-                              setPasswordAccount(null);
-                              setPasswordError(null);
-                            }
-                          }}
-                        />
-                        <button
-                          className="btn primary"
-                          disabled={!passwordValue.trim() || passwordBusy}
-                          onClick={() => void savePassword()}
-                        >
-                          {passwordBusy ? "Проверяем…" : "Сохранить"}
-                        </button>
-                        <button
-                          className="btn"
-                          onClick={() => {
-                            setPasswordAccount(null);
-                            setPasswordError(null);
-                          }}
-                        >
-                          Отмена
-                        </button>
-                      </div>
-                      {passwordError && (
-                        <div className="dialog-error settings-password-error">{passwordError}</div>
-                      )}
-                    </>
-                  )}
 
                   {editAccount === account.id && (
                     <>
