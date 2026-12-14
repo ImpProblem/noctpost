@@ -847,6 +847,7 @@ impl Store {
         let conn = self.lock();
         conn.execute("DELETE FROM accounts WHERE id = ?1", params![account_id])?;
         conn.execute("DELETE FROM rules WHERE account_id = ?1", params![account_id])?;
+        conn.execute("DELETE FROM draft_map WHERE account_id = ?1", params![account_id])?;
         Ok(())
     }
 

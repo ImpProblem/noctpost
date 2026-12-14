@@ -256,10 +256,11 @@ fn sync_mailbox(
     }
 
     // Mirror server-side deletions for this mailbox. A full pass always
-    // reconciles; an incremental one only when local and server counts
-    // disagree, so a quiet sync no longer issues UID SEARCH ALL per folder.
+    // reconciles; an incremental one only when the server has fewer messages
+    // than we keep locally (the server's total can be larger when the folder
+    // exceeds our fetch window). A quiet sync no longer runs UID SEARCH ALL.
     let local = store.folder_uids(&account.id, mailbox_name)?;
-    if full || local.len() as i64 != exists {
+    if full || (local.len() as i64) > exists {
         let remote: std::collections::HashSet<u32> = session
             .uid_search("ALL")
             .context("uid search all")?
