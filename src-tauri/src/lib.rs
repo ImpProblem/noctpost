@@ -892,6 +892,65 @@ async fn send_message(state: State<'_, AppState>, input: OutgoingMessage) -> Res
 
 
 #[tauri::command]
+async fn save_draft(
+    state: State<'_, AppState>,
+    account_id: String,
+    draft_id: String,
+    input: OutgoingMessage,
+) -> Result<(), String> {
+    let store = state.store.clone();
+    let account = store
+        .get_account(&account_id)
+        .map_err(err)?
+        .ok_or_else(|| "аккаунт не найден".to_string())?;
+    if account.provider == "gmail" {
+        return tauri::async_runtime::spawn_blocking(move || {
+            gmail::save_draft(&store, &account, &input, &draft_id)
+        })
+        .await
+        .map_err(err)?
+        .map_err(err);
+    }
+    let password = password_for(&account.email)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+        noct_core::mail::save_imap_draft(&account, &password, &input, &draft_id)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
+}
+
+#[tauri::command]
+async fn delete_draft(
+    state: State<'_, AppState>,
+    account_id: String,
+    draft_id: String,
+) -> Result<(), String> {
+    let store = state.store.clone();
+    let account = store
+        .get_account(&account_id)
+        .map_err(err)?
+        .ok_or_else(|| "аккаунт не найден".to_string())?;
+    if account.provider == "gmail" {
+        return tauri::async_runtime::spawn_blocking(move || {
+            gmail::delete_draft(&store, &account, &draft_id)
+        })
+        .await
+        .map_err(err)?
+        .map_err(err);
+    }
+    let password = password_for(&account.email)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+        noct_core::mail::delete_imap_draft(&account, &password, &draft_id)
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
+}
+
+#[tauri::command]
 async fn save_attachment(
     state: State<'_, AppState>,
     attachment_id: String,
@@ -1255,6 +1314,8 @@ pub fn run() {
             open_external,
             set_sync_interval,
             send_message,
+            save_draft,
+            delete_draft,
             save_attachment,
             list_rules,
             add_rule,

@@ -26,6 +26,8 @@ export interface ComposerDraft {
   mode: ComposeMode;
   accountId: string;
   threadId?: string;
+  /// Stable id shared with the server-side draft (X-Noct-Draft).
+  draftId?: string;
   to: string;
   cc: string;
   bcc: string;
@@ -278,6 +280,91 @@ function schedulePersistDraft(draft: ComposerDraft | null) {
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => {
     if (pendingDraft !== undefined) persistDraft(pendingDraft);
+  });
+}
+
+function newDraftId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `d-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function draftHasContent(draft: ComposerDraft): boolean {
+  return (
+    [draft.to, draft.cc, draft.bcc, draft.subject, draft.body].some(
+      (value) => value.trim().length > 0,
+    ) || draft.attachments.length > 0
+  );
+}
+
+/// Server-side drafts go through one promise chain so an autosave can never
+/// land after the delete that replaced it, and two saves cannot race.
+let serverDraftTimer: number | undefined;
+let serverDraftChain: Promise<void> = Promise.resolve();
+
+function enqueueServerDraft(task: () => Promise<void>) {
+  serverDraftChain = serverDraftChain.then(task, task).catch(() => undefined);
+}
+
+async function pushDraftToServer(draft: ComposerDraft): Promise<void> {
+  if (!draft.draftId || !draftHasContent(draft)) return;
+  try {
+    await api.saveDraft(draft.accountId, draft.draftId, {
+      accountId: draft.accountId,
+      to: splitAddresses(draft.to),
+      cc: splitAddresses(draft.cc),
+      bcc: splitAddresses(draft.bcc),
+      subject: draft.subject,
+      body: draft.body,
+      threadId: draft.threadId,
+      attachments: draft.attachments.map((attachment) => attachment.path),
+    });
+  } catch {
+    // Best effort: the local copy in localStorage still has the text.
+  }
+}
+
+function snapshotDraft(draft: ComposerDraft): ComposerDraft {
+  return { ...draft, attachments: draft.attachments.map((item) => ({ ...item })) };
+}
+
+function scheduleServerDraft(draft: ComposerDraft | null) {
+  if (!draft?.draftId || !draftHasContent(draft)) return;
+  if (serverDraftTimer !== undefined) window.clearTimeout(serverDraftTimer);
+  const snapshot = snapshotDraft(draft);
+  const draftId = draft.draftId;
+  serverDraftTimer = window.setTimeout(() => {
+    serverDraftTimer = undefined;
+    enqueueServerDraft(async () => {
+      // The composer may have been sent or discarded while the timer waited.
+      const current = useMail.getState().composer;
+      if (!current || current.draftId !== draftId) return;
+      await pushDraftToServer(snapshot);
+    });
+  }, 2200);
+}
+
+function flushServerDraftNow(draft: ComposerDraft | null) {
+  if (!draft?.draftId || !draftHasContent(draft)) return;
+  if (serverDraftTimer !== undefined) {
+    window.clearTimeout(serverDraftTimer);
+    serverDraftTimer = undefined;
+  }
+  enqueueServerDraft(() => pushDraftToServer(snapshotDraft(draft)));
+}
+
+function deleteServerDraft(accountId: string, draftId?: string) {
+  if (!draftId) return;
+  if (serverDraftTimer !== undefined) {
+    window.clearTimeout(serverDraftTimer);
+    serverDraftTimer = undefined;
+  }
+  enqueueServerDraft(async () => {
+    try {
+      await api.deleteDraft(accountId, draftId);
+    } catch {
+      // The next autosave or manual cleanup will replace it on the server.
+    }
   });
 }
 
@@ -1067,7 +1154,10 @@ export const useMail = create<MailState>((set, get) => {
       if (mode === "new" && !threadId && !prefill?.skipSavedDraft) {
         const saved = loadDraft();
         if (saved) {
-          set({ composer: { ...saved, sending: false } });
+          const restored = saved.draftId ? saved : { ...saved, draftId: newDraftId() };
+          set({ composer: { ...restored, sending: false } });
+          if (!saved.draftId) persistDraft(restored);
+          scheduleServerDraft(restored);
           get().pushToast("Восстановлен черновик");
           return;
         }
@@ -1149,22 +1239,33 @@ export const useMail = create<MailState>((set, get) => {
           : `\n\n-- \n${signature}`;
       }
 
+      draft.draftId = newDraftId();
       persistDraft(draft);
       set({ composer: draft });
+      scheduleServerDraft(draft);
     },
 
     updateComposer: (patch) =>
       set((state) => {
+        const previous = state.composer;
         const composer = state.composer ? { ...state.composer, ...patch } : state.composer;
+        if (previous && composer && previous.accountId !== composer.accountId) {
+          deleteServerDraft(previous.accountId, previous.draftId);
+        }
         schedulePersistDraft(composer);
+        scheduleServerDraft(composer);
         return { composer };
       }),
 
     closeComposer: () => {
-      if (get().composer?.sending) return;
+      const draft = get().composer;
+      if (!draft || draft.sending) return;
       // Cancel a reply whose thread is still loading.
       composeSeq += 1;
       persistDraft(null);
+      if (draft.draftId && draftHasContent(draft)) {
+        deleteServerDraft(draft.accountId, draft.draftId);
+      }
       set({ composer: null, composerMinimized: false, composerCloseConfirm: false });
     },
 
@@ -1189,7 +1290,10 @@ export const useMail = create<MailState>((set, get) => {
       get().closeComposer();
     },
 
-    setComposerMinimized: (minimized) => set({ composerMinimized: minimized }),
+    setComposerMinimized: (minimized) => {
+      set({ composerMinimized: minimized });
+      if (minimized) flushServerDraftNow(get().composer);
+    },
 
     sendComposer: async () => {
       const draft = get().composer;
@@ -1221,6 +1325,7 @@ export const useMail = create<MailState>((set, get) => {
           if (threadId && get().threads.some((thread) => thread.id === threadId)) {
             await get().select(threadId);
           }
+          deleteServerDraft(snapshot.accountId, snapshot.draftId);
           get().pushToast("Письмо отправлено");
         } catch (error) {
           const restored = { ...snapshot, sending: false, error: String(error) };

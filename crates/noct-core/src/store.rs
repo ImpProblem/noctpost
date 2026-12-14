@@ -104,6 +104,12 @@ CREATE TABLE IF NOT EXISTS people (
     last_seen INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS draft_map (
+    draft_id   TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    remote_id  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rules (
     id         TEXT PRIMARY KEY,
     account_id TEXT,
@@ -1326,6 +1332,38 @@ impl Store {
         }
 
         Ok(applied)
+    }
+
+    pub fn draft_remote(&self, account_id: &str, draft_id: &str) -> Result<Option<String>> {
+        let conn = self.lock();
+        let remote = conn
+            .query_row(
+                "SELECT remote_id FROM draft_map WHERE account_id = ?1 AND draft_id = ?2",
+                params![account_id, draft_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        Ok(remote)
+    }
+
+    pub fn set_draft_remote(&self, account_id: &str, draft_id: &str, remote_id: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO draft_map(draft_id, account_id, remote_id) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(draft_id) DO UPDATE SET account_id = excluded.account_id, \
+             remote_id = excluded.remote_id",
+            params![draft_id, account_id, remote_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_draft_remote(&self, account_id: &str, draft_id: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "DELETE FROM draft_map WHERE account_id = ?1 AND draft_id = ?2",
+            params![account_id, draft_id],
+        )?;
+        Ok(())
     }
 
     pub fn gmail_history(&self, account_id: &str) -> Result<Option<String>> {

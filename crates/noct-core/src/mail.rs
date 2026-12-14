@@ -453,7 +453,7 @@ fn strip_tags(html: &str) -> String {
 }
 
 /// Builds the MIME message (text + attachments) shared by SMTP and Gmail.
-fn build_email(input: &OutgoingMessage, account: &Account) -> Result<Email> {
+fn build_email(input: &OutgoingMessage, account: &Account, require_recipients: bool) -> Result<Email> {
     let recipients = input
         .to
         .iter()
@@ -461,7 +461,7 @@ fn build_email(input: &OutgoingMessage, account: &Account) -> Result<Email> {
         .chain(input.bcc.iter())
         .filter(|address| !address.trim().is_empty())
         .count();
-    if recipients == 0 {
+    if require_recipients && recipients == 0 {
         return Err(anyhow!("не указан получатель"));
     }
 
@@ -478,6 +478,14 @@ fn build_email(input: &OutgoingMessage, account: &Account) -> Result<Email> {
     );
 
     let mut builder = Email::builder().from(from).subject(input.subject.clone());
+
+    // lettre refuses to build without any destination; drafts often have none
+    // yet, so add a throwaway recipient and strip the header in build_draft_raw.
+    if recipients == 0 {
+        builder = builder.to("noctpost-draft@localhost".parse().map_err(|e| {
+            anyhow!("служебный получатель черновика: {e}")
+        })?);
+    }
 
     for address in &input.to {
         if address.trim().is_empty() {
@@ -538,7 +546,41 @@ fn build_email(input: &OutgoingMessage, account: &Account) -> Result<Email> {
 
 /// Raw RFC 5322 bytes, for Gmail's `messages.send`.
 pub fn build_raw(input: &OutgoingMessage, account: &Account) -> Result<Vec<u8>> {
-    Ok(build_email(input, account)?.formatted())
+    Ok(build_email(input, account, true)?.formatted())
+}
+
+/// Raw draft bytes for IMAP APPEND / Gmail drafts. Unlike sending, a draft may
+/// have no recipients yet.
+pub fn build_draft_raw(
+    input: &OutgoingMessage,
+    account: &Account,
+    draft_id: &str,
+) -> Result<Vec<u8>> {
+    let no_recipients = input
+        .to
+        .iter()
+        .chain(input.cc.iter())
+        .chain(input.bcc.iter())
+        .all(|address| address.trim().is_empty());
+    let mut raw = build_email(input, account, false)?.formatted();
+    if no_recipients {
+        let placeholder = b"To: noctpost-draft@localhost\r\n";
+        if let Some(pos) = raw
+            .windows(placeholder.len())
+            .position(|window| window == placeholder)
+        {
+            raw.drain(pos..pos + placeholder.len());
+        }
+    }
+    // Mark the copy so a later autosave can find and replace it without
+    // keeping server-side state.
+    if let Some(pos) = raw.windows(4).position(|window| window == b"\r\n\r\n") {
+        // pos is the line break ending the last header; insert after it so the
+        // new header stays on its own line.
+        let header = format!("X-Noct-Draft: {draft_id}\r\n");
+        raw.splice(pos + 2..pos + 2, header.into_bytes());
+    }
+    Ok(raw)
 }
 
 /// Sends a message over SMTP (implicit TLS) and returns nothing on success.
@@ -550,7 +592,7 @@ pub fn send_outgoing(input: &OutgoingMessage, account: &Account, password: &str)
         ));
     }
 
-    let email = build_email(input, account)?;
+    let email = build_email(input, account, true)?;
 
     let tls = TlsParameters::new(account.smtp_host.clone())
         .map_err(|e| anyhow!("TLS: {e}"))?;
@@ -612,6 +654,85 @@ pub fn wait_for_change(account: &Account, password: &str, timeout: std::time::Du
     let outcome = session.idle()?.wait_with_timeout(timeout)?;
     session.logout().ok();
     Ok(matches!(outcome, WaitOutcome::MailboxChanged))
+}
+
+/// Finds the server's Drafts mailbox: special-use flag first, then common
+/// names. SpaceWeb exposes only INBOX until a folder exists, so create the
+/// standard `Drafts` mailbox on demand.
+fn drafts_mailbox(
+    session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
+) -> Result<String> {
+    use imap::types::NameAttribute;
+    if let Ok(names) = session.list(None, Some("*")) {
+        for name in names.iter() {
+            if name.attributes().iter().any(|attribute| {
+                matches!(attribute, NameAttribute::Custom(value) if value.eq_ignore_ascii_case("\\Drafts"))
+            }) {
+                return Ok(name.name().to_string());
+            }
+        }
+        for name in names.iter() {
+            let lower = name.name().to_lowercase();
+            if lower == "drafts" || lower.ends_with("/drafts") || lower.ends_with(".drafts") {
+                return Ok(name.name().to_string());
+            }
+        }
+    }
+    if session.create("Drafts").is_ok() {
+        return Ok("Drafts".to_string());
+    }
+    Err(anyhow!("не удалось найти или создать папку черновиков"))
+}
+
+fn drop_draft_copies(
+    session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
+    mailbox: &str,
+    draft_id: &str,
+) -> Result<()> {
+    session.select(mailbox).context("выбор Drafts")?;
+    let query = format!("HEADER X-Noct-Draft \"{draft_id}\"");
+    let uids: Vec<String> = session
+        .uid_search(query)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|uid| uid.to_string())
+        .collect();
+    if uids.is_empty() {
+        return Ok(());
+    }
+    let set = uids.join(",");
+    let _ = session.uid_store(&set, "+FLAGS (\\Deleted)");
+    if session.uid_expunge(&set).is_err() {
+        let _ = session.expunge();
+    }
+    Ok(())
+}
+
+/// Replaces the server-side copy of one draft (matched by `X-Noct-Draft`).
+pub fn save_imap_draft(
+    account: &Account,
+    password: &str,
+    input: &OutgoingMessage,
+    draft_id: &str,
+) -> Result<()> {
+    let raw = build_draft_raw(input, account, draft_id)?;
+    let mut session = open_session(account, password)?;
+    let mailbox = drafts_mailbox(&mut session)?;
+    drop_draft_copies(&mut session, &mailbox, draft_id)?;
+    session
+        .append_with_flags(mailbox.as_str(), raw.as_slice(), &[Flag::Draft])
+        .context("append черновика")?;
+    session.logout().ok();
+    Ok(())
+}
+
+/// Removes the server-side copy when the draft is sent or discarded.
+pub fn delete_imap_draft(account: &Account, password: &str, draft_id: &str) -> Result<()> {
+    let mut session = open_session(account, password)?;
+    let mailbox = drafts_mailbox(&mut session)?;
+    drop_draft_copies(&mut session, &mailbox, draft_id)?;
+    session.logout().ok();
+    Ok(())
 }
 
 /// Marks messages as seen/unseen on the server, so other clients agree with

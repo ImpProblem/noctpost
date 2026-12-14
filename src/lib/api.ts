@@ -85,4 +85,20 @@ export const api = {
   installUpdateNow: () => call<null>("install_update_now"),
   openExternal: (url: string) => call<null>("open_external", { url }),
   setSyncInterval: (seconds: number) => call<null>("set_sync_interval", { seconds }),
+  saveDraft: (
+    accountId: string,
+    draftId: string,
+    input: {
+      accountId: string;
+      to: string[];
+      cc: string[];
+      bcc: string[];
+      subject: string;
+      body: string;
+      threadId?: string;
+      attachments: string[];
+    },
+  ) => call<null>("save_draft", { accountId, draftId, input }),
+  deleteDraft: (accountId: string, draftId: string) =>
+    call<null>("delete_draft", { accountId, draftId }),
 };

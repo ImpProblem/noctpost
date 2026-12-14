@@ -589,6 +589,10 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "set_sync_interval":
       result = null;
       break;
+    case "save_draft":
+    case "delete_draft":
+      result = null;
+      break;
     case "import_dev_secrets":
       result = 0;
       break;

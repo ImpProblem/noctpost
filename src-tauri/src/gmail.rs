@@ -832,6 +832,80 @@ pub fn send(store: &Store, account: &Account, input: &OutgoingMessage) -> Result
     store.record_outgoing(account, input, now_ms())
 }
 
+#[derive(Deserialize)]
+struct DraftRef {
+    id: String,
+}
+
+fn delete_api(tokens: &mut Tokens, path: &str) -> Result<()> {
+    let http = http_client();
+    let url = format!("https://gmail.googleapis.com/gmail/v1/users/me{path}");
+    let mut attempt = 0;
+    loop {
+        let response = http
+            .delete(&url)
+            .bearer_auth(&tokens.access_token)
+            .send()
+            .context("запрос Gmail")?;
+        if response.status().as_u16() == 401 && attempt == 0 {
+            refresh_tokens(tokens)?;
+            attempt += 1;
+            continue;
+        }
+        if !response.status().is_success() {
+            let status = response.status();
+            let text = response.text().unwrap_or_default();
+            return Err(anyhow!("Gmail {path}: {status} {text}"));
+        }
+        return Ok(());
+    }
+}
+
+/// Creates or updates the Gmail draft behind a local composer draft.
+pub fn save_draft(
+    store: &Store,
+    account: &Account,
+    input: &OutgoingMessage,
+    draft_id: &str,
+) -> Result<()> {
+    let mut tokens = valid_tokens(account)?;
+    let raw = noct_core::mail::build_draft_raw(input, account, draft_id)?;
+    let encoded = URL_SAFE_NO_PAD.encode(raw);
+    let body = serde_json::json!({ "message": { "raw": encoded } });
+
+    if let Some(remote) = store.draft_remote(&account.id, draft_id)? {
+        if api::<DraftRef>(
+            &mut tokens,
+            reqwest::Method::PUT,
+            &format!("/drafts/{remote}"),
+            Some(body.clone()),
+        )
+        .is_ok()
+        {
+            return Ok(());
+        }
+        // The draft was removed in another client: fall through to create it.
+        let _ = store.delete_draft_remote(&account.id, draft_id);
+    }
+
+    let created: DraftRef = api(&mut tokens, reqwest::Method::POST, "/drafts", Some(body))?;
+    store.set_draft_remote(&account.id, draft_id, &created.id)?;
+    Ok(())
+}
+
+pub fn delete_draft(store: &Store, account: &Account, draft_id: &str) -> Result<()> {
+    let mut tokens = valid_tokens(account)?;
+    if let Some(remote) = store.draft_remote(&account.id, draft_id)? {
+        match delete_api(&mut tokens, &format!("/drafts/{remote}")) {
+            Ok(()) => {}
+            Err(error) if error.to_string().contains(": 404") => {}
+            Err(error) => return Err(error),
+        }
+        store.delete_draft_remote(&account.id, draft_id)?;
+    }
+    Ok(())
+}
+
 pub fn set_labels(
     store: &Store,
     account: &Account,
