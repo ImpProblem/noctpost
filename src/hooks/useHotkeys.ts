@@ -28,6 +28,11 @@ export function useHotkeys() {
         void state.sync();
         return;
       }
+      if (meta && code === "Comma") {
+        event.preventDefault();
+        state.openSettings();
+        return;
+      }
       if (typing || state.paletteOpen || state.snoozeOpen || (state.composer && !state.composerMinimized)) return;
       // An open context menu owns the next key, Escape included.
       if (state.contextMenu) return;
