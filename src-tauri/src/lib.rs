@@ -630,7 +630,7 @@ fn restart_app(app: tauri::AppHandle) {
             let path = shell_quote(&bundle.display().to_string());
             let script = format!(
                 "for _ in $(seq 1 300); do kill -0 {pid} 2>/dev/null || break; sleep 0.1; done; \
-                 /usr/bin/open -n {path}"
+                 /usr/bin/open {path}"
             );
             let detached = std::process::Command::new("/bin/sh")
                 .arg("-c")
@@ -654,6 +654,110 @@ fn restart_app(app: tauri::AppHandle) {
 #[cfg(target_os = "macos")]
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Install the pending update the same way the plugin does, except that on
+/// macOS the new files are copied *into* the existing bundle. Renaming a whole
+/// `.app` changes its file id; a Dock pin keeps the old one and macOS then
+/// shows the running app as a second, "recent" tile next to the pinned icon.
+#[tauri::command]
+async fn install_update_now(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+
+    let update = app
+        .updater()
+        .map_err(err)?
+        .check()
+        .await
+        .map_err(err)?
+        .ok_or_else(|| "обновление не найдено".to_string())?;
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(err)?;
+    update.verify(&bytes).map_err(err)?;
+
+    #[cfg(target_os = "macos")]
+    {
+        install_bundle_in_place(&bytes)?;
+        restart_app(app);
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = &app;
+        update.install(&bytes).map_err(err)?;
+        #[cfg(target_os = "linux")]
+        app.restart();
+        Ok(())
+    }
+}
+
+/// Unpack the updater tarball and copy its `Contents` over the running bundle
+/// without touching the outer `.app` directory, so LaunchServices and any Dock
+/// pin keep pointing at the same file.
+#[cfg(target_os = "macos")]
+fn install_bundle_in_place(bytes: &[u8]) -> Result<(), String> {
+    let bundle = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
+        .and_then(|macos| macos.parent().map(|p| p.to_path_buf()))
+        .and_then(|contents| contents.parent().map(|p| p.to_path_buf()))
+        .filter(|path| {
+            path.extension()
+                .map(|ext| ext.to_string_lossy().as_ref() == "app")
+                .unwrap_or(false)
+        })
+        .ok_or_else(|| "не удалось найти каталог приложения".to_string())?;
+
+    let temp = tempfile::Builder::new()
+        .prefix("noctpost-update")
+        .tempdir()
+        .map_err(err)?;
+
+    // The archive has the bundle as its first path component; strip it so the
+    // files land as `Contents/...`.
+    let decoder = flate2::read::GzDecoder::new(std::io::Cursor::new(bytes));
+    let mut archive = tar::Archive::new(decoder);
+    for entry in archive.entries().map_err(err)? {
+        let mut entry = entry.map_err(err)?;
+        let relative: std::path::PathBuf = entry.path().map_err(err)?.iter().skip(1).collect();
+        if relative.as_os_str().is_empty() {
+            continue;
+        }
+        let out = temp.path().join(relative);
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(err)?;
+        }
+        entry.unpack(&out).map_err(err)?;
+    }
+
+    let staged = temp.path().join("Contents");
+    if !staged.join("MacOS").is_dir() {
+        return Err("в обновлении нет каталога Contents/MacOS".to_string());
+    }
+
+    let contents = bundle.join("Contents");
+    let backup = bundle.join("Contents.noct-before-update");
+    if backup.exists() {
+        std::fs::remove_dir_all(&backup).map_err(err)?;
+    }
+    std::fs::rename(&contents, &backup).map_err(err)?;
+
+    // ditto keeps symlinks, modes and extended attributes intact.
+    let copied = std::process::Command::new("/usr/bin/ditto")
+        .arg(&staged)
+        .arg(&contents)
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+
+    if !copied {
+        let _ = std::fs::remove_dir_all(&contents);
+        let _ = std::fs::rename(&backup, &contents);
+        return Err("не удалось заменить содержимое приложения".to_string());
+    }
+
+    let _ = std::fs::remove_dir_all(&backup);
+    Ok(())
 }
 
 /// One-time recovery: merge `~/.config/noctpost/secrets.json` into the
@@ -1030,6 +1134,7 @@ pub fn run() {
             sync_account,
             import_dev_secrets,
             restart_app,
+            install_update_now,
             send_message,
             save_attachment,
             list_rules,

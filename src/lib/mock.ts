@@ -580,6 +580,9 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "restart_app":
       result = null;
       break;
+    case "install_update_now":
+      result = null;
+      break;
     case "import_dev_secrets":
       result = 0;
       break;

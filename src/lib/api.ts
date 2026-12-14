@@ -82,4 +82,5 @@ export const api = {
   syncAccount: (accountId: string) => call<SyncReport>("sync_account", { accountId }),
   importDevSecrets: () => call<number>("import_dev_secrets"),
   restartApp: () => call<null>("restart_app"),
+  installUpdateNow: () => call<null>("install_update_now"),
 };

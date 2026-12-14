@@ -46,8 +46,8 @@ export async function downloadUpdate(
 
 export async function installDownloaded(): Promise<void> {
   if (!pending) throw new Error("обновление не найдено");
-  await pending.install();
-  // Custom restart: on macOS Tauri's own relaunch opens a second instance
-  // before this one exits, which creates a duplicate Dock tile.
-  await api.restartApp();
+  // The Rust command re-checks and downloads, then installs. On macOS it
+  // replaces the bundle contents instead of renaming the bundle so the Dock
+  // pin keeps its identity; on other platforms it delegates to the plugin.
+  await api.installUpdateNow();
 }
