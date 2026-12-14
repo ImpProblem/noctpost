@@ -52,6 +52,7 @@ export function SettingsDialog() {
   const close = useMail((s) => s.closeSettings);
   const accounts = useMail((s) => s.accounts);
   const removeAccount = useMail((s) => s.removeAccount);
+  const setAddOpen = useMail((s) => s.setAddOpen);
   const updateAccount = useMail((s) => s.updateAccount);
   const reconnectGmail = useMail((s) => s.reconnectGmail);
   const importDevSecrets = useMail((s) => s.importDevSecrets);
@@ -78,8 +79,10 @@ export function SettingsDialog() {
   const undoSeconds = useMail((s) => s.undoSeconds);
   const setUndoSeconds = useMail((s) => s.setUndoSeconds);
 
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [tab, setTab] = useState<SettingsTab>("accounts");
+  const confirming = useMail((s) => s.accountDelete);
+  const requestAccountDelete = useMail((s) => s.requestAccountDelete);
+  const cancelAccountDelete = useMail((s) => s.cancelAccountDelete);
   const [gmailBusy, setGmailBusy] = useState(false);
   const [editAccount, setEditAccount] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
@@ -162,12 +165,18 @@ export function SettingsDialog() {
             <div className="settings-section">
               <div className="settings-label">
                 Аккаунты
-                <button className="btn" disabled={syncing} onClick={() => void sync()}>
-                  <span className={syncing ? "spin" : ""}>
-                    <Icon name="refresh" size={12} />
-                  </span>
-                  {syncing ? "Синхронизируем…" : "Синхронизировать все"}
-                </button>
+                <div className="settings-label-actions">
+                  <button className="btn" onClick={() => setAddOpen(true)}>
+                    <Icon name="plus" size={12} />
+                    Добавить
+                  </button>
+                  <button className="btn" disabled={syncing} onClick={() => void sync()}>
+                    <span className={syncing ? "spin" : ""}>
+                      <Icon name="refresh" size={12} />
+                    </span>
+                    {syncing ? "Синхронизируем…" : "Синхронизировать все"}
+                  </button>
+                </div>
               </div>
 
               {syncing && (
@@ -230,16 +239,9 @@ export function SettingsDialog() {
                     <button
                       className="icon-btn"
                       data-tip="Удалить аккаунт"
-                      onClick={() => {
-                        if (confirming === account.id) {
-                          void removeAccount(account.id);
-                          setConfirming(null);
-                        } else {
-                          setConfirming(account.id);
-                        }
-                      }}
+                      onClick={() => requestAccountDelete(account.id)}
                     >
-                      <Icon name={confirming === account.id ? "check" : "trash"} size={14} />
+                      <Icon name="trash" size={14} />
                     </button>
                   </div>
 
@@ -628,6 +630,59 @@ export function SettingsDialog() {
           )}
         </div>
       </div>
+
+      {confirming &&
+        (() => {
+          const account = accounts.find((item) => item.id === confirming);
+          if (!account) return null;
+          return (
+            <div
+              className="dialog-overlay confirm-overlay"
+              onMouseDown={(event) => {
+                event.stopPropagation();
+                cancelAccountDelete();
+              }}
+            >
+              <div
+                className="dialog confirm-delete"
+                onMouseDown={(event) => event.stopPropagation()}
+              >
+                <div className="dialog-head">
+                  <div className="dialog-icon danger">
+                    <Icon name="trash" size={18} />
+                  </div>
+                  <div>
+                    <div className="dialog-title">Удалить аккаунт?</div>
+                    <div className="dialog-sub">
+                      {account.name} · {account.email}
+                    </div>
+                  </div>
+                </div>
+                <div className="dialog-body">
+                  <p className="confirm-text">
+                    Локальная копия писем этого аккаунта исчезнет. На сервере письма
+                    останутся.
+                  </p>
+                </div>
+                <div className="dialog-actions">
+                  <button className="btn" onClick={() => cancelAccountDelete()}>
+                    Отмена
+                  </button>
+                  <button
+                    className="btn danger"
+                    onClick={() => {
+                      const id = account.id;
+                      cancelAccountDelete();
+                      void removeAccount(id);
+                    }}
+                  >
+                    Удалить
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 }

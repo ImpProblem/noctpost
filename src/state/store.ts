@@ -140,6 +140,9 @@ interface MailState {
   selectContact: (email: string | null) => void;
   /** Account that needs a password after an auth/missing-secret failure. */
   passwordPrompt: { accountId: string; email: string } | null;
+  accountDelete: string | null;
+  requestAccountDelete: (accountId: string) => void;
+  cancelAccountDelete: () => void;
   closePasswordPrompt: () => void;
   /** Senders whose remote images load without the per-message click. */
   trustedSenders: string[];
@@ -557,6 +560,7 @@ export const useMail = create<MailState>((set, get) => {
     contactQuery: "",
     contactEmail: null,
     passwordPrompt: null,
+    accountDelete: null,
     trustedSenders: loadTrustedSenders(),
     contextMenu: null,
     updateVersion: null,
@@ -689,6 +693,8 @@ export const useMail = create<MailState>((set, get) => {
 
     openContextMenu: (x, y, items) => set({ contextMenu: { x, y, items } }),
     closeContextMenu: () => set({ contextMenu: null }),
+    requestAccountDelete: (accountId) => set({ accountDelete: accountId }),
+    cancelAccountDelete: () => set({ accountDelete: null }),
 
     trash: async (id) => {
       const threads = get().threads;

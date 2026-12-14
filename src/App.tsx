@@ -227,6 +227,7 @@ export default function App() {
           state.snoozeOpen ||
           state.rulesOpen ||
           state.addOpen ||
+          state.accountDelete ||
           state.settingsOpen ||
           state.paletteOpen ||
           state.composer,
@@ -257,6 +258,8 @@ export default function App() {
         state.closeRules();
       } else if (state.addOpen) {
         state.setAddOpen(false);
+      } else if (state.accountDelete) {
+        state.cancelAccountDelete();
       } else if (state.settingsOpen) {
         state.closeSettings();
       } else if (state.paletteOpen) {
@@ -318,10 +321,10 @@ export default function App() {
       </div>
       <StatusBar />
       <CommandPalette />
-      <AddAccountDialog />
       <SnoozeDialog />
       <RulesDialog />
       <SettingsDialog />
+      <AddAccountDialog />
       <PasswordPrompt />
       <Composer />
       <ComposerCloseConfirm />
