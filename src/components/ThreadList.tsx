@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
+import { useWheelSwipe } from "../lib/useWheelSwipe";
 import type { Account, ThreadSummary } from "../types";
 import type { ContextMenuItem, SwipeAction } from "../state/store";
 import { EmptyArt } from "./EmptyArt";
@@ -65,6 +66,7 @@ function ThreadRow({
   const swipeRight = useMail((s) => s.swipeRight);
   const [swipeDx, setSwipeDx] = useState(0);
   const [swiping, setSwiping] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const swipeArmed = useRef(false);
   const didSwipe = useRef(false);
@@ -142,8 +144,36 @@ function ThreadRow({
   const swipeIconVisible = (swiping || swipeDx !== 0) && swipeAction !== "none";
   const swipeStrength = Math.min(1, Math.abs(swipeDx) / 110);
 
+  useWheelSwipe(rowRef, {
+    enabled: swipeLeft !== "none" || swipeRight !== "none",
+    threshold: 80,
+    onProgress: (dx) => {
+      setSwiping(true);
+      setSwipeDx(dx);
+    },
+    onTrigger: (direction) => {
+      const action = direction < 0 ? swipeLeft : swipeRight;
+      if (action === "none") {
+        setSwiping(false);
+        setSwipeDx(0);
+        return;
+      }
+      setSwipeDx(direction < 0 ? -320 : 320);
+      window.setTimeout(() => {
+        setSwipeDx(0);
+        setSwiping(false);
+        runSwipeAction(action);
+      }, 120);
+    },
+    onCancel: () => {
+      setSwiping(false);
+      setSwipeDx(0);
+    },
+  });
+
   return (
     <div
+      ref={rowRef}
       onContextMenu={openMenu}
       className={`thread-row${thread.unread ? " unread" : ""}${active ? " active" : ""}${
         selected ? " selected" : ""

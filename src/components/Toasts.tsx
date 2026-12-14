@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useMail, type Toast } from "../state/store";
+import { useWheelSwipe } from "../lib/useWheelSwipe";
 
 const SWIPE_LIMIT = 64;
 
@@ -15,8 +16,21 @@ function ToastCard({
   const [offset, setOffset] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
   const startX = useRef(0);
   const moved = useRef(false);
+
+  useWheelSwipe(cardRef, {
+    enabled: !leaving,
+    threshold: 60,
+    onProgress: (dx) => setOffset(dx),
+    onTrigger: (direction) => {
+      setLeaving(true);
+      setOffset(direction * 320);
+      window.setTimeout(() => onDismiss(toast.id), 160);
+    },
+    onCancel: () => setOffset(0),
+  });
 
   const finish = (clientX: number) => {
     if (!dragging) return;
@@ -38,6 +52,7 @@ function ToastCard({
   return (
     <div
       className={`toast${leaving ? " leaving" : ""}${dragging ? " dragging" : ""}`}
+      ref={cardRef}
       style={{
         transform: `translateX(${offset}px) scale(${scale})`,
         opacity: leaving ? 0 : 1 - Math.min(depth, 3) * 0.1,
