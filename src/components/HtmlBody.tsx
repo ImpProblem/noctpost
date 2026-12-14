@@ -27,9 +27,24 @@ function buildDocument(html: string, allowImages: boolean): string {
   // No scripts, ever. Remote images only when the user opts in.
   const images = allowImages ? "http: https: data: cid:" : "data: cid:";
   const csp = `default-src 'none'; img-src ${images}; style-src 'unsafe-inline'; font-src data:; media-src 'none';`;
+  // Emails often ship a full `<html><head><body>` document. Embedding that
+  // inside another body makes WebKit parse a document within a document, and
+  // a body measured before that settles comes out nearly empty. Normalising
+  // it here keeps the styles and lifts the real body content into our page.
+  let head = "";
+  let body = html;
+  try {
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    head = Array.from(parsed.head.querySelectorAll("style"))
+      .map((node) => node.outerHTML)
+      .join("");
+    body = parsed.body.innerHTML;
+  } catch {
+    // Fall back to the raw markup; the iframe is sandboxed either way.
+  }
   return `<!doctype html><html><head><base target="_blank">
     <meta http-equiv="Content-Security-Policy" content="${csp}">
-    <style>${STYLES}</style></head><body>${html}</body></html>`;
+    <style>${STYLES}</style>${head}</head><body>${body}</body></html>`;
 }
 
 /**
@@ -54,12 +69,34 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
       if (!body) return;
       // Measure the body, not the document element: the latter never reports
       // less than the iframe viewport, so the frame could only ever grow.
-      setHeight(Math.min(6000, Math.max(60, body.scrollHeight)));
+      const measured = body.scrollHeight || document.documentElement?.scrollHeight || 0;
+      if (measured > 0) setHeight(Math.min(6000, Math.max(60, measured)));
     };
+
+    // Fonts and images change the layout after the first paint; without these
+    // retries a heavy marketing email could stay clipped at its header.
+    const timers = [0, 120, 400, 900, 1800].map((delay) =>
+      window.setTimeout(update, delay),
+    );
+    const images = Array.from(document.images);
+    images.forEach((image) => {
+      image.addEventListener("load", update);
+      image.addEventListener("error", update);
+    });
+    void document.fonts?.ready.then(update).catch(() => {});
+
     update();
     observer = new ResizeObserver(update);
     if (document.body) observer.observe(document.body);
-    return () => observer?.disconnect();
+    if (document.documentElement) observer.observe(document.documentElement);
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      images.forEach((image) => {
+        image.removeEventListener("load", update);
+        image.removeEventListener("error", update);
+      });
+      observer?.disconnect();
+    };
   }, [doc, revision]);
 
   return (
