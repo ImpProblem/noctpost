@@ -214,6 +214,7 @@ impl Store {
         };
         store.seed_if_empty()?;
         store.rebuild_people_if_needed()?;
+        store.reset_folder_sync_if_needed()?;
         Ok(store)
     }
 
@@ -357,6 +358,23 @@ impl Store {
             )?;
         }
         tx.pragma_update(None, "user_version", 1)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// One-time full refetch after the date fallback changed. Builds before
+    /// 0.3.1 stored "now" for messages without a Date header, and incremental
+    /// sync never revisits them; clearing the sync state makes the next pass
+    /// read INTERNALDATE and repair those rows.
+    fn reset_folder_sync_if_needed(&self) -> Result<()> {
+        let mut conn = self.lock();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version >= 2 {
+            return Ok(());
+        }
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM folder_sync", [])?;
+        tx.pragma_update(None, "user_version", 2)?;
         tx.commit()?;
         Ok(())
     }

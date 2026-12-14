@@ -12,20 +12,7 @@ import {
 } from "../lib/format";
 import { Icon, StarIcon } from "./Icon";
 import { MessageBody } from "./MessageBody";
-
-/** Hand a URL to the system browser; Tauri has no window.open fallback. */
-async function openInBrowser(url: string) {
-  if (!isTauri) {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  try {
-    const { openUrl } = await import("@tauri-apps/plugin-opener");
-    await openUrl(url);
-  } catch {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
-}
+import { openExternal } from "../lib/open";
 
 export function Reader() {
   const detail = useMail((s) => s.detail);
@@ -297,7 +284,7 @@ export function Reader() {
                               {
                                 label: `Открыть ${domain}`,
                                 icon: "external" as const,
-                                run: () => void openInBrowser(`https://${domain}`),
+                                run: () => void openExternal(`https://${domain}`),
                               },
                             ]
                           : []),

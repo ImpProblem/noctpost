@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { openExternal } from "../lib/open";
 
 const STYLES = `
   * { box-sizing: border-box; }
@@ -32,18 +33,23 @@ function buildDocument(html: string, allowImages: boolean): string {
   // it here keeps the styles and lifts the real body content into our page.
   let head = "";
   let body = html;
+  let bodyStyle = "";
   try {
     const parsed = new DOMParser().parseFromString(html, "text/html");
     head = Array.from(parsed.head.querySelectorAll("style"))
       .map((node) => node.outerHTML)
       .join("");
+    // The email's <body> often carries its own colours; dropping the element
+    // must not drop those, or a light letter inherits our dark text colour.
+    bodyStyle = parsed.body.getAttribute("style") ?? "";
     body = parsed.body.innerHTML;
   } catch {
     // Fall back to the raw markup; the iframe is sandboxed either way.
   }
+  const bodyAttr = bodyStyle ? ` style="${bodyStyle.replace(/"/g, "&quot;")}"` : "";
   return `<!doctype html><html><head><base target="_blank">
     <meta http-equiv="Content-Security-Policy" content="${csp}">
-    <style>${STYLES}</style>${head}</head><body>${body}</body></html>`;
+    <style>${STYLES}</style>${head}</head><body${bodyAttr}>${body}</body></html>`;
 }
 
 /**
@@ -84,6 +90,22 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
     });
     void document.fonts?.ready.then(update).catch(() => {});
 
+    // Sandboxed frames never hand a click to the system browser; open links
+    // ourselves so a click behaves like a mail client, not like a dead link.
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = anchor.getAttribute("href") ?? "";
+      if (!href || href.startsWith("#")) return;
+      const url = anchor.href;
+      if (!/^(https?:|mailto:|tel:)/i.test(url)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void openExternal(url);
+    };
+    document.addEventListener("click", onClick, true);
+
     update();
     observer = new ResizeObserver(update);
     if (document.body) observer.observe(document.body);
@@ -94,6 +116,7 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
         image.removeEventListener("load", update);
         image.removeEventListener("error", update);
       });
+      document.removeEventListener("click", onClick, true);
       observer?.disconnect();
     };
   }, [doc, revision]);
