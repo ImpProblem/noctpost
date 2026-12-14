@@ -29,7 +29,6 @@ export function useWheelSwipe(
     const element = ref.current;
     if (!element) return;
     let accumulated = 0;
-    let fired = false;
     let settle = 0;
 
     const onWheel = (event: WheelEvent) => {
@@ -38,7 +37,6 @@ export function useWheelSwipe(
       if (Math.abs(event.deltaX) < 1) return;
       if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.2) return;
       event.preventDefault();
-      if (fired) return;
 
       // macOS reports the scroll delta: fingers moving left give a positive
       // deltaX. The row should follow the fingers, so flip the sign and damp
@@ -47,17 +45,18 @@ export function useWheelSwipe(
       accumulated = Math.max(-160, Math.min(160, accumulated + step));
       current.onProgress(accumulated);
 
+      // The gesture only counts when it settles: the user can drag back and
+      // forth and nothing happens until the trackpad goes quiet.
       window.clearTimeout(settle);
       settle = window.setTimeout(() => {
+        const final = accumulated;
         accumulated = 0;
-        if (!fired) current.onCancel?.();
-        fired = false;
-      }, 150);
-
-      if (Math.abs(accumulated) >= (current.threshold ?? 80)) {
-        fired = true;
-        current.onTrigger(accumulated < 0 ? -1 : 1);
-      }
+        if (Math.abs(final) >= (current.threshold ?? 80)) {
+          current.onTrigger(final < 0 ? -1 : 1);
+        } else {
+          current.onCancel?.();
+        }
+      }, 170);
     };
 
     element.addEventListener("wheel", onWheel, { passive: false });
