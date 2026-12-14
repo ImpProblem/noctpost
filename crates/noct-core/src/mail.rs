@@ -139,6 +139,27 @@ pub fn sync_account(store: &Store, account: &Account, password: &str) -> Result<
     })
 }
 
+/// Lightweight pass used by the IDLE watcher: only INBOX, no folder list and
+/// no full reconciliation. Folder discovery and other mailboxes stay in the
+/// full `sync_account` (startup, manual refresh, periodic fallback).
+pub fn sync_inbox(store: &Store, account: &Account, password: &str) -> Result<SyncReport> {
+    let mut session = open_session(account, password)?;
+    let inbox_folder = store.upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)?;
+    let (fetched, inbox_total) =
+        sync_mailbox(&mut session, store, account, "INBOX", &inbox_folder, FETCH_WINDOW)?;
+    session.logout().ok();
+    store.set_last_sync(&account.id, chrono::Utc::now().timestamp_millis())?;
+
+    Ok(SyncReport {
+        account_id: account.id.clone(),
+        email: account.email.clone(),
+        fetched,
+        inbox_total,
+        folders: 1,
+        error: None,
+    })
+}
+
 /// Pulls one mailbox incrementally and prunes messages deleted on the server.
 fn sync_mailbox(
     session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
@@ -153,10 +174,19 @@ fn sync_mailbox(
 
     let validity = mailbox.uid_validity.unwrap_or(0) as i64;
     let stored = store.folder_sync(folder_id)?;
-    let full = stored
-        .map(|(stored_validity, _)| stored_validity != validity || validity == 0)
-        .unwrap_or(true);
-    let previous_uid = stored.map(|(_, uid)| uid).unwrap_or(0) as u32;
+    let (stored_validity, stored_uid) = match stored {
+        Some((validity, uid)) => (Some(validity), Some(uid)),
+        None => (None, None),
+    };
+    // A changed UIDVALIDITY means old UIDs are meaningless: restart the window.
+    let validity_changed =
+        validity != 0 && stored_validity.map(|v| v != validity).unwrap_or(false);
+    let full = stored_validity.is_none() || validity_changed;
+    let previous_uid = if full {
+        0
+    } else {
+        stored_uid.unwrap_or(0) as u32
+    };
 
     let mut uids: Vec<u32> = if full {
         session
@@ -165,11 +195,15 @@ fn sync_mailbox(
             .into_iter()
             .collect()
     } else {
-        session
+        let mut found = session
             .uid_search(&format!("UID {}:*", previous_uid.saturating_add(1)))
-            .unwrap_or_default()
+            .context("uid search")?
             .into_iter()
-            .collect()
+            .collect::<Vec<u32>>();
+        // `UID n:*` returns the last existing UID when nothing is newer than
+        // n; without this filter every sync refetches that message in full.
+        found.retain(|&uid| uid > previous_uid);
+        found
     };
     uids.sort_unstable();
     if full {
@@ -221,10 +255,16 @@ fn sync_mailbox(
         }
     }
 
-    // Mirror server-side deletions for this mailbox.
-    if let Ok(remote) = session.uid_search("ALL") {
-        let remote: std::collections::HashSet<u32> = remote.into_iter().collect();
-        let local = store.folder_uids(&account.id, mailbox_name)?;
+    // Mirror server-side deletions for this mailbox. A full pass always
+    // reconciles; an incremental one only when local and server counts
+    // disagree, so a quiet sync no longer issues UID SEARCH ALL per folder.
+    let local = store.folder_uids(&account.id, mailbox_name)?;
+    if full || local.len() as i64 != exists {
+        let remote: std::collections::HashSet<u32> = session
+            .uid_search("ALL")
+            .context("uid search all")?
+            .into_iter()
+            .collect();
         let stale: Vec<i64> = local
             .into_iter()
             .filter(|uid| !remote.contains(&(*uid as u32)))
@@ -245,7 +285,7 @@ fn sync_mailbox(
         );
     }
 
-    store.set_folder_sync(folder_id, validity, newest_uid.max(previous_uid) as i64)?;
+    store.set_folder_sync(folder_id, validity, newest_uid as i64)?;
     Ok((fetched, exists))
 }
 

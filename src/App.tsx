@@ -35,15 +35,11 @@ export default function App() {
   const init = useMail((s) => s.init);
   const collapsed = useMail((s) => s.sidebarCollapsed);
   const workspaceTab = useMail((s) => s.workspaceTab);
-  const view = useMail((s) => s.view);
-  const folders = useMail((s) => s.folders);
-  const threads = useMail((s) => s.threads);
-
-  const inboxLike =
-    view === "unified" ||
-    view === "starred" ||
-    folders.find((folder) => folder.id === view)?.kind === "inbox";
-  const mergedEmpty = threads.length === 0 && inboxLike;
+  const mergedEmpty = useMail((s) => {
+    if (s.threads.length > 0) return false;
+    if (s.view === "unified" || s.view === "starred") return true;
+    return s.folders.find((folder) => folder.id === s.view)?.kind === "inbox";
+  });
 
   useEffect(() => {
     void init();

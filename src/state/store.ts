@@ -242,7 +242,15 @@ let undoSeq = 0;
 let contactsSeq = 0;
 let composeSeq = 0;
 
+let draftDebounce: number | undefined;
+let pendingDraft: ComposerDraft | null | undefined;
+
 function persistDraft(draft: ComposerDraft | null) {
+  if (draftDebounce !== undefined) {
+    window.clearTimeout(draftDebounce);
+    draftDebounce = undefined;
+  }
+  pendingDraft = undefined;
   try {
     if (draft) {
       localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, sending: false }));
@@ -252,6 +260,25 @@ function persistDraft(draft: ComposerDraft | null) {
   } catch {
     // private mode, ignore
   }
+}
+
+/// Typing should not hit localStorage on every key; remember the draft and
+/// write it after a short pause. Explicit open/close/send still persist now.
+function schedulePersistDraft(draft: ComposerDraft | null) {
+  pendingDraft = draft;
+  if (draftDebounce !== undefined) window.clearTimeout(draftDebounce);
+  draftDebounce = window.setTimeout(() => {
+    draftDebounce = undefined;
+    const value = pendingDraft;
+    pendingDraft = undefined;
+    if (value !== undefined) persistDraft(value);
+  }, 350);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    if (pendingDraft !== undefined) persistDraft(pendingDraft);
+  });
 }
 
 const SWIPE_ACTIONS: SwipeAction[] = [
@@ -1129,7 +1156,7 @@ export const useMail = create<MailState>((set, get) => {
     updateComposer: (patch) =>
       set((state) => {
         const composer = state.composer ? { ...state.composer, ...patch } : state.composer;
-        persistDraft(composer);
+        schedulePersistDraft(composer);
         return { composer };
       }),
 
@@ -1330,9 +1357,13 @@ export const useMail = create<MailState>((set, get) => {
         (state.detail?.thread.id === id ? state.detail.thread.subject : undefined) ??
         state.tabTitles[id] ??
         "Письмо";
+      const titles: Record<string, string> = {};
+      for (const tab of tabs) {
+        titles[tab] = tab === id ? title : (state.tabTitles[tab] ?? "Письмо");
+      }
       set({
         openTabs: tabs,
-        tabTitles: { ...state.tabTitles, [id]: title },
+        tabTitles: titles,
         selectedId: id,
         detailLoading: true,
       });
@@ -1712,9 +1743,24 @@ export const useMail = create<MailState>((set, get) => {
 });
 
 // The open tab strip is small enough to keep in localStorage; it is restored
-// during `init` once the thread list is known.
+// during `init` once the thread list is known. Compare the state slices by
+// reference first: typing in the composer or moving the cursor must not
+// serialize three objects on every keystroke.
 let lastTabsSnapshot = "";
+let prevTabs: string[] | null = null;
+let prevTabTitles: Record<string, string> | null = null;
+let prevActive: string | null = null;
 useMail.subscribe((state) => {
+  if (
+    state.openTabs === prevTabs &&
+    state.tabTitles === prevTabTitles &&
+    state.selectedId === prevActive
+  ) {
+    return;
+  }
+  prevTabs = state.openTabs;
+  prevTabTitles = state.tabTitles;
+  prevActive = state.selectedId;
   const payload = JSON.stringify({
     tabs: state.openTabs,
     active: state.selectedId,

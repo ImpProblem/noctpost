@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use noct_core::{
@@ -568,6 +568,7 @@ async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>, String>
             if account.provider == "gmail" {
                 gmail::sync_account(&worker_store, &account)
             } else {
+                let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
                 noct_core::mail::sync_account(&worker_store, &account, &password)
             }
         })
@@ -599,6 +600,7 @@ async fn sync_account(
         if account.provider == "gmail" {
             gmail::sync_account(&store, &account)
         } else {
+            let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
             noct_core::mail::sync_account(&store, &account, &password)
         }
     })
@@ -1053,6 +1055,13 @@ async fn queue_outgoing(draft: serde_json::Value) -> Result<serde_json::Value, S
 
 /// One detached thread per account: IDLE on INBOX, and whenever the server
 /// reports a change we pull the mailbox and tell the UI to refresh.
+/// IMAP syncs share one gate: a manual refresh and several wakeups at once
+/// would otherwise open a burst of TLS sessions and hammer SQLite together.
+fn imap_sync_gate() -> &'static Mutex<()> {
+    static GATE: OnceLock<Mutex<()>> = OnceLock::new();
+    GATE.get_or_init(|| Mutex::new(()))
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1103,8 +1112,12 @@ fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
 
                 if account.provider == "gmail" {
                     wait_for_interval(interval_handle);
+                    let before = store.account_stamp(&account.id).unwrap_or(0);
                     if gmail::sync_account(&store, &account).is_ok() {
-                        let _ = app.emit("mail:changed", account.id.clone());
+                        let after = store.account_stamp(&account.id).unwrap_or(0);
+                        if after != before {
+                            let _ = app.emit("mail:changed", account.id.clone());
+                        }
                     }
                     continue;
                 }
@@ -1122,8 +1135,18 @@ fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
                         .unwrap_or(true)
                 });
                 first = false;
-                if stale && noct_core::mail::sync_account(&store, &account, &password).is_ok() {
-                    let _ = app.emit("mail:changed", account.id.clone());
+                if stale {
+                    let before = store.account_stamp(&account.id).unwrap_or(0);
+                    let synced = {
+                        let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                        noct_core::mail::sync_account(&store, &account, &password)
+                    };
+                    if synced.is_ok() {
+                        let after = store.account_stamp(&account.id).unwrap_or(0);
+                        if after != before {
+                            let _ = app.emit("mail:changed", account.id.clone());
+                        }
+                    }
                 }
 
                 // IMAP push stays instant; the interval only caps how long a
@@ -1135,16 +1158,32 @@ fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
                 });
                 match noct_core::mail::wait_for_change(&account, &password, timeout) {
                     Ok(true) => {
-                        if noct_core::mail::sync_account(&store, &account, &password).is_ok() {
-                            let _ = app.emit("mail:changed", account.id.clone());
+                        let before = store.account_stamp(&account.id).unwrap_or(0);
+                        let synced = {
+                            let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                            noct_core::mail::sync_inbox(&store, &account, &password)
+                        };
+                        if synced.is_ok() {
+                            let after = store.account_stamp(&account.id).unwrap_or(0);
+                            if after != before {
+                                let _ = app.emit("mail:changed", account.id.clone());
+                            }
                         }
                     }
                     Ok(false) => {
                         // Timed out waiting: refresh only when background sync is on.
-                        if interval > 0
-                            && noct_core::mail::sync_account(&store, &account, &password).is_ok()
-                        {
-                            let _ = app.emit("mail:changed", account.id.clone());
+                        if interval > 0 {
+                            let before = store.account_stamp(&account.id).unwrap_or(0);
+                            let synced = {
+                                let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                                noct_core::mail::sync_inbox(&store, &account, &password)
+                            };
+                            if synced.is_ok() {
+                                let after = store.account_stamp(&account.id).unwrap_or(0);
+                                if after != before {
+                                    let _ = app.emit("mail:changed", account.id.clone());
+                                }
+                            }
                         }
                     }
                     Err(_) => std::thread::sleep(Duration::from_secs(5)),

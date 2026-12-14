@@ -225,7 +225,7 @@ pub fn authorize() -> Result<Tokens> {
 
     let code = code.ok_or_else(|| anyhow!("вход не завершён (таймаут)"))?;
 
-    let http = reqwest::blocking::Client::new();
+    let http = http_client();
     let secret = client_secret();
     let mut form = vec![
         ("client_id".to_string(), client_id.clone()),
@@ -284,7 +284,7 @@ pub fn load_tokens(account: &Account) -> Result<Tokens> {
 }
 
 fn refresh_tokens(tokens: &mut Tokens) -> Result<()> {
-    let http = reqwest::blocking::Client::new();
+    let http = http_client();
     let secret = client_secret();
     let mut form = vec![
         ("client_id".to_string(), tokens.client_id.clone()),
@@ -320,13 +320,25 @@ fn valid_tokens(account: &Account) -> Result<Tokens> {
     Ok(tokens)
 }
 
+/// One shared HTTP client: reusing pooled connections avoids a fresh TCP/TLS
+/// handshake for every Gmail request.
+fn http_client() -> &'static reqwest::blocking::Client {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(60))
+            .build()
+            .unwrap_or_else(|_| reqwest::blocking::Client::new())
+    })
+}
+
 fn api<T: DeserializeOwned>(
     tokens: &mut Tokens,
     method: reqwest::Method,
     path: &str,
     body: Option<serde_json::Value>,
 ) -> Result<T> {
-    let http = reqwest::blocking::Client::new();
+    let http = http_client();
     let url = format!("https://gmail.googleapis.com/gmail/v1/users/me{path}");
 
     let mut attempt = 0;
@@ -366,6 +378,8 @@ struct HistoryResponse {
     history: Vec<HistoryEntry>,
     #[serde(default)]
     history_id: String,
+    #[serde(default)]
+    next_page_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -652,33 +666,44 @@ fn sync_incremental(
     folders: &HashMap<String, (String, FolderKind)>,
     start_history: &str,
 ) -> Result<Option<i64>> {
-    let response = api::<HistoryResponse>(
-        tokens,
-        reqwest::Method::GET,
-        &format!("/history?startHistoryId={start_history}&maxResults=100"),
-        None,
-    );
-
-    let response = match response {
-        Ok(response) => response,
-        // History expired or unknown: a full pass is the safe fallback.
-        Err(_) => return Ok(None),
-    };
-
     let mut changed: Vec<String> = Vec::new();
     let mut deleted: Vec<String> = Vec::new();
-    for entry in response.history {
-        for added in entry.messages_added {
-            changed.push(added.message.id);
+    let mut page_token: Option<String> = None;
+    let mut latest_history = String::new();
+    loop {
+        let path = match &page_token {
+            Some(token) => format!(
+                "/history?startHistoryId={start_history}&maxResults=100&pageToken={token}"
+            ),
+            None => format!("/history?startHistoryId={start_history}&maxResults=100"),
+        };
+        let response = match api::<HistoryResponse>(tokens, reqwest::Method::GET, &path, None) {
+            Ok(response) => response,
+            // Only an expired/unknown history cursor asks for a full pass.
+            // Transient network and quota errors must not trigger one.
+            Err(error) if error.to_string().contains(": 404") => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        for entry in response.history {
+            for added in entry.messages_added {
+                changed.push(added.message.id);
+            }
+            for change in entry.labels_added {
+                changed.push(change.message.id);
+            }
+            for change in entry.labels_removed {
+                changed.push(change.message.id);
+            }
+            for gone in entry.messages_deleted {
+                deleted.push(gone.message.id);
+            }
         }
-        for change in entry.labels_added {
-            changed.push(change.message.id);
+        if !response.history_id.is_empty() {
+            latest_history = response.history_id;
         }
-        for change in entry.labels_removed {
-            changed.push(change.message.id);
-        }
-        for gone in entry.messages_deleted {
-            deleted.push(gone.message.id);
+        match response.next_page_token {
+            Some(token) if !token.is_empty() => page_token = Some(token),
+            _ => break,
         }
     }
 
@@ -704,8 +729,8 @@ fn sync_incremental(
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
 
-    if !response.history_id.is_empty() {
-        store.set_gmail_history(&account.id, &response.history_id)?;
+    if !latest_history.is_empty() {
+        store.set_gmail_history(&account.id, &latest_history)?;
     }
     Ok(Some(fetched))
 }
@@ -726,23 +751,26 @@ pub fn sync_account(store: &Store, account: &Account) -> Result<SyncReport> {
 
     let mut tokens = valid_tokens(account)?;
     let folders = folder_for_labels(store, account);
-    let profile = profile(&mut tokens)?;
 
     let history = store.gmail_history(&account.id)?;
     let fetched = match history {
-        Some(start) => sync_incremental(&mut tokens, store, account, &folders, &start)?
-            .unwrap_or_else(|| sync_full(&mut tokens, store, account, &folders).unwrap_or(0)),
-        None => sync_full(&mut tokens, store, account, &folders)?,
+        Some(start) => match sync_incremental(&mut tokens, store, account, &folders, &start)? {
+            Some(fetched) => fetched,
+            None => sync_full(&mut tokens, store, account, &folders)?,
+        },
+        None => {
+            // Only the first pass needs the profile: it seeds the history cursor.
+            let profile = profile(&mut tokens)?;
+            let fetched = sync_full(&mut tokens, store, account, &folders)?;
+            if !QUOTA_HIT.load(Ordering::Relaxed)
+                && !profile.history_id.is_empty()
+                && store.gmail_history(&account.id)?.is_none()
+            {
+                store.set_gmail_history(&account.id, &profile.history_id)?;
+            }
+            fetched
+        }
     };
-
-    // Only remember the history cursor when the pass was clean, otherwise the
-    // next attempt re-runs the full window and fills the gaps.
-    if !QUOTA_HIT.load(Ordering::Relaxed)
-        && !profile.history_id.is_empty()
-        && store.gmail_history(&account.id)?.is_none()
-    {
-        store.set_gmail_history(&account.id, &profile.history_id)?;
-    }
 
     if QUOTA_HIT.load(Ordering::Relaxed) {
         store.set_last_sync(&account.id, now_ms())?;

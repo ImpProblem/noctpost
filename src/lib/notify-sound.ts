@@ -15,10 +15,18 @@ let loading: Promise<void> | null = null;
 let lastIndex = -1;
 let lastPlayedAt = 0;
 let primed = false;
+let playing = 0;
 
 function audioContext(): AudioContext {
   if (!context) context = new AudioContext();
   return context;
+}
+
+/** Keep the audio graph asleep between chimes instead of burning CPU forever. */
+function suspendWhenIdle(): void {
+  if (playing === 0 && context && context.state === "running") {
+    void context.suspend().catch(() => undefined);
+  }
 }
 
 function loadBuffers(): Promise<void> {
@@ -46,10 +54,21 @@ function loadBuffers(): Promise<void> {
 /** Calls back once the audio graph is ready. Runs only on a user gesture. */
 export function primeNewMailSound(): void {
   if (primed) return;
+  try {
+    if (localStorage.getItem("noct.sound") === "off") return;
+  } catch {
+    // private mode: fall through and prime anyway
+  }
   primed = true;
   const ctx = audioContext();
-  void ctx.resume().catch(() => undefined);
-  void loadBuffers();
+  void ctx
+    .resume()
+    .then(() => loadBuffers())
+    .then(() => {
+      // Decoding is done; no reason to keep the graph running in the background.
+      if (playing === 0) void ctx.suspend().catch(() => undefined);
+    })
+    .catch(() => undefined);
 }
 
 export function playNewMailSound(force = false): void {
@@ -62,7 +81,12 @@ export function playNewMailSound(force = false): void {
     if (buffers.length === 0) return;
 
     const ctx = audioContext();
-    await ctx.resume().catch(() => undefined);
+    playing += 1;
+    try {
+      await ctx.resume().catch(() => undefined);
+    } catch {
+      // fall through: createBufferSource below still guards against bad state
+    }
 
     let index = Math.floor(Math.random() * buffers.length);
     if (buffers.length > 1 && index === lastIndex) {
@@ -76,6 +100,10 @@ export function playNewMailSound(force = false): void {
     gain.gain.value = VOLUME;
     source.connect(gain);
     gain.connect(ctx.destination);
+    source.onended = () => {
+      playing = Math.max(0, playing - 1);
+      suspendWhenIdle();
+    };
     source.start();
   })();
 }

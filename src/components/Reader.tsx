@@ -11,7 +11,7 @@ import {
   participantLine,
 } from "../lib/format";
 import { Icon, StarIcon } from "./Icon";
-import { MessageBody } from "./MessageBody";
+import { LazyMessageBody } from "./LazyMessageBody";
 import { openExternal } from "../lib/open";
 
 export function Reader() {
@@ -225,7 +225,7 @@ export function Reader() {
             </div>
           </div>
 
-          {messages.map((message) => (
+          {messages.map((message, index) => (
             <article
               className="msg"
               key={message.id}
@@ -312,7 +312,7 @@ export function Reader() {
                 <span className="msg-time">{formatFullDate(message.date)}</span>
               </div>
 
-              <MessageBody message={message} />
+              <LazyMessageBody message={message} eager={index === 0} />
 
               {message.attachments.length > 0 ? (
                 <div className="msg-attachments">

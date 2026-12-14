@@ -2284,6 +2284,13 @@ body.resizing iframe {
   border-radius: 8px;
 }
 
+.msg-body-placeholder {
+  min-height: 96px;
+  margin: 10px 0 0 40px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
 .msg-attachment {
   margin: 14px 0 0 40px;
   display: inline-flex;

@@ -144,7 +144,16 @@ CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
     DELETE FROM messages_fts WHERE message_id = old.id;
 END;
 
-CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN
+DROP TRIGGER IF EXISTS messages_au;
+CREATE TRIGGER messages_au
+AFTER UPDATE OF id, thread_id, subject, body_text, from_name, from_email ON messages
+WHEN old.id IS NOT new.id
+  OR old.thread_id IS NOT new.thread_id
+  OR old.subject IS NOT new.subject
+  OR old.body_text IS NOT new.body_text
+  OR old.from_name IS NOT new.from_name
+  OR old.from_email IS NOT new.from_email
+BEGIN
     DELETE FROM messages_fts WHERE message_id = old.id;
     INSERT INTO messages_fts(message_id, thread_id, subject, body, sender)
     VALUES (new.id, new.thread_id, new.subject, new.body_text, new.from_name || ' ' || new.from_email);
@@ -859,7 +868,7 @@ impl Store {
 
         let existing: Option<String> = tx
             .query_row(
-                "SELECT id FROM threads WHERE account_id = ?1 AND thread_key = ?2",
+                "SELECT id FROM threads WHERE account_id = ?1 AND thread_key = ?2 AND thread_key <> ''",
                 params![incoming.account_id, incoming.thread_key],
                 |r| r.get(0),
             )
@@ -914,11 +923,7 @@ impl Store {
              ON CONFLICT(id) DO UPDATE SET \
              thread_id = excluded.thread_id, account_id = excluded.account_id, \
              mailbox = excluded.mailbox, uid = excluded.uid, \
-             message_id_header = excluded.message_id_header, remote_id = excluded.remote_id, \
-             from_name = excluded.from_name, from_email = excluded.from_email, \
-             to_addr = excluded.to_addr, cc_addr = excluded.cc_addr, \
-             subject = excluded.subject, body_text = excluded.body_text, \
-             body_html = excluded.body_html, \
+             remote_id = excluded.remote_id, \
              date = CASE WHEN excluded.date = 0 THEN messages.date ELSE excluded.date END, \
              has_attachments = excluded.has_attachments",
             params![
@@ -942,25 +947,23 @@ impl Store {
             ],
         )?;
 
-        record_message_people(&tx, incoming)?;
+        if was_new == 0 {
+            record_message_people(&tx, incoming)?;
 
-        tx.execute(
-            "DELETE FROM attachments WHERE message_id = ?1",
-            params![incoming.id],
-        )?;
-        for attachment in &incoming.attachments {
-            tx.execute(
-                "INSERT INTO attachments(id, message_id, filename, mime, size, data) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    attachment.id,
-                    incoming.id,
-                    attachment.filename,
-                    attachment.mime,
-                    attachment.data.len() as i64,
-                    &attachment.data
-                ],
-            )?;
+            for attachment in &incoming.attachments {
+                tx.execute(
+                    "INSERT INTO attachments(id, message_id, filename, mime, size, data) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        attachment.id,
+                        incoming.id,
+                        attachment.filename,
+                        attachment.mime,
+                        attachment.data.len() as i64,
+                        &attachment.data
+                    ],
+                )?;
+            }
         }
 
         tx.execute(
@@ -1025,7 +1028,7 @@ impl Store {
             Some(id) => Some(id),
             None => tx
                 .query_row(
-                    "SELECT id FROM threads WHERE account_id = ?1 AND thread_key = ?2",
+                    "SELECT id FROM threads WHERE account_id = ?1 AND thread_key = ?2 AND thread_key <> ''",
                     params![account.id, key],
                     |r| r.get(0),
                 )
@@ -1434,6 +1437,29 @@ impl Store {
             .query_map(params![account_id, mailbox], |r| r.get::<_, i64>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(uids)
+    }
+
+    /// Cheap fingerprint of an account's local state. The background watcher
+    /// compares it before and after a sync so a pass that downloaded the same
+    /// data does not trigger a full UI reload.
+    pub fn account_stamp(&self, account_id: &str) -> Result<i64> {
+        let conn = self.lock();
+        let stamp: i64 = conn.query_row(
+            "SELECT \
+               (SELECT COUNT(*) FROM messages WHERE account_id = ?1) * 1000003 \
+             + (SELECT COUNT(*) FROM threads WHERE account_id = ?1) * 10007 \
+             + COALESCE((SELECT SUM( \
+                   CASE WHEN unread THEN 2 ELSE 0 END \
+                 + CASE WHEN starred THEN 4 ELSE 0 END \
+                 + CASE WHEN archived THEN 8 ELSE 0 END \
+                 + CASE WHEN trashed THEN 16 ELSE 0 END \
+                 + CASE WHEN snoozed_until > 0 THEN 32 ELSE 0 END \
+                 + message_count * 64) FROM threads WHERE account_id = ?1), 0) \
+             + COALESCE((SELECT MAX(last_message_at) FROM threads WHERE account_id = ?1), 0)",
+            params![account_id],
+            |row| row.get(0),
+        )?;
+        Ok(stamp)
     }
 
     /// Removes messages that no longer exist on the server, then cleans up

@@ -94,15 +94,30 @@ export function TooltipLayer() {
       root.querySelectorAll?.("[data-tip]").forEach(set);
     };
     apply(document.body);
+    // Batch DOM additions into one animation-frame pass: a virtualized list or
+    // a sync can insert dozens of rows at once.
+    let scheduled = 0;
+    const pending = new Set<HTMLElement>();
+    const flush = () => {
+      scheduled = 0;
+      for (const node of pending) apply(node);
+      pending.clear();
+    };
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         record.addedNodes.forEach((node) => {
-          if (node instanceof HTMLElement) apply(node);
+          if (node instanceof HTMLElement) pending.add(node);
         });
+      }
+      if (pending.size > 0 && !scheduled) {
+        scheduled = window.requestAnimationFrame(flush);
       }
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (scheduled) window.cancelAnimationFrame(scheduled);
+    };
   }, []);
 
   if (!tip) return null;

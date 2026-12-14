@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { openExternal } from "../lib/open";
 
 const STYLES = `
@@ -72,7 +72,13 @@ function buildDocument(html: string, allowImages: boolean, nonce: string): strin
  * Email HTML in a sandbox without scripts. Remote images are blocked by CSP
  * until `allowImages` flips, which is the tracking-pixel defence.
  */
-export function HtmlBody({ html, allowImages }: { html: string; allowImages: boolean }) {
+export const HtmlBody = memo(function HtmlBody({
+  html,
+  allowImages,
+}: {
+  html: string;
+  allowImages: boolean;
+}) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(120);
   const [revision, setRevision] = useState(0);
@@ -83,7 +89,12 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
         ? crypto.randomUUID()
         : Math.random().toString(36).slice(2);
   }
-  const doc = buildDocument(html, allowImages, nonceRef.current);
+  // Parsing a long marketing email is not free; keep the document while the
+  // message and the image switch are unchanged.
+  const doc = useMemo(
+    () => buildDocument(html, allowImages, nonceRef.current),
+    [html, allowImages],
+  );
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -166,4 +177,4 @@ export function HtmlBody({ html, allowImages }: { html: string; allowImages: boo
       title="Письмо в HTML"
     />
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
@@ -38,7 +38,7 @@ function threadSender(thread: ThreadSummary): string {
   return `${displayName(thread.participants[0])} +${thread.participants.length - 1}`;
 }
 
-function ThreadRow({
+const ThreadRow = memo(function ThreadRow({
   thread,
   account,
   showAccount,
@@ -343,7 +343,7 @@ function ThreadRow({
       </div>
     </div>
   );
-}
+});
 
 export function ThreadList() {
   const threads = useMail((s) => s.threads);
