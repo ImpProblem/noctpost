@@ -799,6 +799,35 @@ mod tests {
     use crate::model::FolderKind;
 
     #[test]
+    fn draft_raw_marks_header_and_hides_placeholder() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_oauth_account("Me", "me@example.com").unwrap();
+        let empty = OutgoingMessage {
+            account_id: account.id.clone(),
+            to: vec![],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Черновик".into(),
+            body: "текст".into(),
+            thread_id: None,
+            attachments: vec![],
+        };
+        let raw = build_draft_raw(&empty, &account, "draft-42").unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(text.contains("\r\nX-Noct-Draft: draft-42\r\n"));
+        assert!(!text.contains("noctpost-draft@localhost"));
+
+        let with_to = OutgoingMessage {
+            to: vec!["ann@example.com".into()],
+            ..empty
+        };
+        let raw2 = build_draft_raw(&with_to, &account, "draft-43").unwrap();
+        let text2 = String::from_utf8_lossy(&raw2);
+        assert!(text2.contains("ann@example.com"));
+        assert!(text2.contains("\r\nX-Noct-Draft: draft-43\r\n"));
+    }
+
+    #[test]
     fn gmail_ingest_applies_starred_and_thread_key() {
         let store = Store::open_in_memory().unwrap();
         let account = store
