@@ -3170,6 +3170,17 @@ body.resizing iframe {
   width: min(440px, 94vw);
 }
 
+.composer-confirm .dialog-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.composer-confirm .dialog-actions .btn {
+  width: 100%;
+  justify-content: center;
+}
+
 .settings-tabs {
   flex: none;
   display: flex;
