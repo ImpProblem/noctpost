@@ -3240,6 +3240,32 @@ body.resizing iframe {
   color: var(--text-3);
 }
 
+.sync-progress {
+  height: 3px;
+  margin: 2px 0 10px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.sync-progress span {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: sync-slide 1100ms ease-in-out infinite;
+}
+
+@keyframes sync-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(280%);
+  }
+}
+
 .settings-account {
   display: flex;
   align-items: center;

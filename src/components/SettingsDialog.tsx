@@ -42,6 +42,7 @@ export function SettingsDialog() {
   const reconnectGmail = useMail((s) => s.reconnectGmail);
   const importDevSecrets = useMail((s) => s.importDevSecrets);
   const sync = useMail((s) => s.sync);
+  const syncing = useMail((s) => s.syncing);
   const notificationsEnabled = useMail((s) => s.notificationsEnabled);
   const setNotifications = useMail((s) => s.setNotifications);
   const updateVersion = useMail((s) => s.updateVersion);
@@ -134,11 +135,19 @@ export function SettingsDialog() {
             <div className="settings-section">
               <div className="settings-label">
                 Аккаунты
-                <button className="btn" onClick={() => void sync()}>
-                  <Icon name="refresh" size={12} />
-                  Синхронизировать все
+                <button className="btn" disabled={syncing} onClick={() => void sync()}>
+                  <span className={syncing ? "spin" : ""}>
+                    <Icon name="refresh" size={12} />
+                  </span>
+                  {syncing ? "Синхронизируем…" : "Синхронизировать все"}
                 </button>
               </div>
+
+              {syncing && (
+                <div className="sync-progress" role="progressbar" aria-label="Синхронизация">
+                  <span />
+                </div>
+              )}
 
               {accounts.length === 0 && (
                 <div className="settings-empty">Нет подключённых аккаунтов.</div>
