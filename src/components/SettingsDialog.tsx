@@ -38,6 +38,7 @@ export function SettingsDialog() {
   const accounts = useMail((s) => s.accounts);
   const removeAccount = useMail((s) => s.removeAccount);
   const setAccountPassword = useMail((s) => s.setAccountPassword);
+  const updateAccount = useMail((s) => s.updateAccount);
   const reconnectGmail = useMail((s) => s.reconnectGmail);
   const importDevSecrets = useMail((s) => s.importDevSecrets);
   const sync = useMail((s) => s.sync);
@@ -58,6 +59,47 @@ export function SettingsDialog() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [gmailBusy, setGmailBusy] = useState(false);
+  const [editAccount, setEditAccount] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    username: "",
+    imapHost: "",
+    imapPort: "993",
+    smtpHost: "",
+    smtpPort: "465",
+    password: "",
+  });
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+
+  const saveEdit = async () => {
+    if (!editAccount || editBusy) return;
+    if (!editForm.name.trim() || !editForm.imapHost.trim()) {
+      setEditError("Нужны название и IMAP-сервер");
+      return;
+    }
+    setEditBusy(true);
+    setEditError(null);
+    const error = await updateAccount(editAccount, {
+      name: editForm.name.trim(),
+      username: editForm.username.trim() || undefined,
+      imapHost: editForm.imapHost.trim(),
+      imapPort: Number(editForm.imapPort) || 993,
+      smtpHost: editForm.smtpHost.trim(),
+      smtpPort: Number(editForm.smtpPort) || 465,
+      password: editForm.password.trim() || undefined,
+    });
+    setEditBusy(false);
+    if (error) {
+      setEditError(error);
+      return;
+    }
+    setEditAccount(null);
+  };
+
+  const editField =
+    (key: keyof typeof editForm) => (event: React.ChangeEvent<HTMLInputElement>) =>
+      setEditForm((prev) => ({ ...prev, [key]: event.target.value }));
 
   const savePassword = async () => {
     if (!passwordAccount || !passwordValue.trim() || passwordBusy) return;
@@ -130,17 +172,40 @@ export function SettingsDialog() {
                     </div>
                     <span className="settings-account-provider">{account.provider}</span>
                     {account.provider !== "gmail" && (
-                      <button
-                        className="icon-btn"
-                        data-tip="Задать или сменить пароль"
-                        onClick={() => {
-                          setPasswordAccount(account.id);
-                          setPasswordValue("");
-                          setPasswordError(null);
-                        }}
-                      >
-                        <Icon name="key" size={14} />
-                      </button>
+                      <>
+                        <button
+                          className="icon-btn"
+                          data-tip="Задать или сменить пароль"
+                          onClick={() => {
+                            setPasswordAccount(account.id);
+                            setPasswordValue("");
+                            setPasswordError(null);
+                            setEditAccount(null);
+                          }}
+                        >
+                          <Icon name="key" size={14} />
+                        </button>
+                        <button
+                          className="icon-btn"
+                          data-tip="Настройки IMAP и SMTP"
+                          onClick={() => {
+                            setEditAccount(account.id);
+                            setEditForm({
+                              name: account.name,
+                              username: account.username,
+                              imapHost: account.imapHost,
+                              imapPort: String(account.imapPort),
+                              smtpHost: account.smtpHost,
+                              smtpPort: String(account.smtpPort),
+                              password: "",
+                            });
+                            setEditError(null);
+                            setPasswordAccount(null);
+                          }}
+                        >
+                          <Icon name="pencil" size={14} />
+                        </button>
+                      </>
                     )}
                     {isTauri && account.provider === "gmail" && (
                       <button
@@ -211,6 +276,92 @@ export function SettingsDialog() {
                       {passwordError && (
                         <div className="dialog-error settings-password-error">{passwordError}</div>
                       )}
+                    </>
+                  )}
+
+                  {editAccount === account.id && (
+                    <>
+                      <div className="settings-edit">
+                        <label className="settings-edit-field">
+                          <span>Название</span>
+                          <input value={editForm.name} onChange={editField("name")} />
+                        </label>
+                        <label className="settings-edit-field">
+                          <span>Логин</span>
+                          <input
+                            value={editForm.username}
+                            onChange={editField("username")}
+                            placeholder={account.email}
+                            spellCheck={false}
+                          />
+                        </label>
+                        <label className="settings-edit-field">
+                          <span>IMAP-сервер</span>
+                          <input
+                            value={editForm.imapHost}
+                            onChange={editField("imapHost")}
+                            spellCheck={false}
+                          />
+                        </label>
+                        <label className="settings-edit-field">
+                          <span>IMAP-порт</span>
+                          <input
+                            value={editForm.imapPort}
+                            onChange={editField("imapPort")}
+                            inputMode="numeric"
+                          />
+                        </label>
+                        <label className="settings-edit-field">
+                          <span>SMTP-сервер</span>
+                          <input
+                            value={editForm.smtpHost}
+                            onChange={editField("smtpHost")}
+                            spellCheck={false}
+                          />
+                        </label>
+                        <label className="settings-edit-field">
+                          <span>SMTP-порт</span>
+                          <input
+                            value={editForm.smtpPort}
+                            onChange={editField("smtpPort")}
+                            inputMode="numeric"
+                          />
+                        </label>
+                        <label className="settings-edit-field span-2">
+                          <span>Новый пароль</span>
+                          <input
+                            type="password"
+                            value={editForm.password}
+                            onChange={editField("password")}
+                            placeholder="оставить текущий"
+                            autoComplete="new-password"
+                          />
+                        </label>
+                      </div>
+                      {editError && (
+                        <div className="dialog-error settings-password-error">{editError}</div>
+                      )}
+                      <div className="settings-edit-note">
+                        SSL/TLS для IMAP и SMTP. Пустой пароль — оставить текущий.
+                      </div>
+                      <div className="settings-edit-actions">
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            setEditAccount(null);
+                            setEditError(null);
+                          }}
+                        >
+                          Отмена
+                        </button>
+                        <button
+                          className="btn primary"
+                          disabled={editBusy}
+                          onClick={() => void saveEdit()}
+                        >
+                          {editBusy ? "Проверяем…" : "Сохранить"}
+                        </button>
+                      </div>
                     </>
                   )}
                 </div>

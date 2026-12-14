@@ -64,6 +64,18 @@ export const api = {
   addAccount: (input: NewAccountInput) => call<Account>("add_account", { input }),
   setAccountPassword: (accountId: string, password: string) =>
     call<null>("set_account_password", { accountId, password }),
+  updateAccount: (
+    accountId: string,
+    input: {
+      name: string;
+      username?: string;
+      imapHost: string;
+      imapPort: number;
+      smtpHost: string;
+      smtpPort: number;
+      password?: string;
+    },
+  ) => call<Account>("update_account", { accountId, input }),
   gmailAuth: () => call<Account>("gmail_auth"),
   removeAccount: (accountId: string) => call<null>("remove_account", { accountId }),
   syncAll: () => call<SyncReport[]>("sync_all"),

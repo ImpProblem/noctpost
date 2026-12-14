@@ -112,6 +112,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="m10.7 12.3 8.8-8.8M17 6l2.5 2.5M14.5 8.5 17 11" />
     </>
   ),
+  pencil: (
+    <>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </>
+  ),
   filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
   alert: (
     <>

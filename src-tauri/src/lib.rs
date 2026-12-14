@@ -464,6 +464,83 @@ async fn set_account_password(
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AccountSettingsInput {
+    name: String,
+    username: Option<String>,
+    imap_host: String,
+    imap_port: i64,
+    smtp_host: String,
+    smtp_port: i64,
+    password: Option<String>,
+}
+
+#[tauri::command]
+async fn update_account(
+    state: State<'_, AppState>,
+    account_id: String,
+    input: AccountSettingsInput,
+) -> Result<Account, String> {
+    let account = state
+        .store
+        .get_account(&account_id)
+        .map_err(err)?
+        .ok_or_else(|| "аккаунт не найден".to_string())?;
+    if account.provider == "gmail" {
+        return Err("Gmail настраивается через OAuth".to_string());
+    }
+
+    let new_password = input
+        .password
+        .as_ref()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let password = match new_password.clone() {
+        Some(password) => password,
+        None => password_for(&account.email)
+            .map_err(|_| "Сначала задайте пароль для этого аккаунта".to_string())?,
+    };
+    let username = input
+        .username
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| account.email.clone());
+    let probe = NewAccount {
+        name: input.name.clone(),
+        email: account.email.clone(),
+        password: password.clone(),
+        username: Some(username.clone()),
+        imap_host: input.imap_host.clone(),
+        imap_port: input.imap_port,
+        imap_security: account.imap_security.clone(),
+        smtp_host: input.smtp_host.clone(),
+        smtp_port: input.smtp_port,
+        smtp_security: account.smtp_security.clone(),
+    };
+    tauri::async_runtime::spawn_blocking(move || noct_core::mail::verify_login(&probe))
+        .await
+        .map_err(err)?
+        .map_err(|e| format!("IMAP: {e}"))?;
+
+    let updated = state
+        .store
+        .update_account_settings(
+            &account_id,
+            &input.name,
+            &username,
+            &input.imap_host,
+            input.imap_port,
+            &input.smtp_host,
+            input.smtp_port,
+        )
+        .map_err(err)?;
+    if let Some(password) = new_password {
+        remember_password(&updated.email, &password)?;
+    }
+    Ok(updated)
+}
+
 #[tauri::command]
 async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>, String> {
     let store = state.store.clone();
@@ -941,6 +1018,7 @@ pub fn run() {
             unread_total,
             add_account,
             set_account_password,
+            update_account,
             remove_account,
             suggest_people,
             list_contact_messages,

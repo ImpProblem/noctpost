@@ -544,6 +544,26 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "set_account_password":
       result = null;
       break;
+    case "update_account": {
+      const account = accounts.find((item) => item.id === a.accountId);
+      const input = a.input as {
+        name: string;
+        username?: string;
+        imapHost: string;
+        imapPort: number;
+        smtpHost: string;
+        smtpPort: number;
+      };
+      if (!account) throw new Error("аккаунт не найден");
+      account.name = input.name;
+      account.username = input.username || account.email;
+      account.imapHost = input.imapHost;
+      account.imapPort = input.imapPort;
+      account.smtpHost = input.smtpHost;
+      account.smtpPort = input.smtpPort;
+      result = account;
+      break;
+    }
     case "sync_all":
       result = [];
       break;

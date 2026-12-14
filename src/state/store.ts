@@ -89,6 +89,18 @@ interface MailState {
   closeSettings: () => void;
   removeAccount: (id: string) => Promise<void>;
   setAccountPassword: (id: string, password: string) => Promise<string | null>;
+  updateAccount: (
+    id: string,
+    input: {
+      name: string;
+      username?: string;
+      imapHost: string;
+      imapPort: number;
+      smtpHost: string;
+      smtpPort: number;
+      password?: string;
+    },
+  ) => Promise<string | null>;
   reconnectGmail: () => Promise<void>;
   rules: Rule[];
   rulesOpen: boolean;
@@ -682,6 +694,18 @@ export const useMail = create<MailState>((set, get) => {
         void get().syncAccount(account.id);
       } catch (error) {
         get().pushToast(`Не удалось переподключить Gmail: ${String(error)}`);
+      }
+    },
+
+    updateAccount: async (id, input) => {
+      try {
+        await api.updateAccount(id, input);
+        await get().reload();
+        get().pushToast("Аккаунт обновлён");
+        void get().syncAccount(id);
+        return null;
+      } catch (error) {
+        return syncErrorText(String(error));
       }
     },
 

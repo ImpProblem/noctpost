@@ -777,6 +777,39 @@ impl Store {
         })
     }
 
+    pub fn update_account_settings(
+        &self,
+        account_id: &str,
+        name: &str,
+        username: &str,
+        imap_host: &str,
+        imap_port: i64,
+        smtp_host: &str,
+        smtp_port: i64,
+    ) -> Result<Account> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE accounts SET name = ?2, username = ?3, imap_host = ?4, imap_port = ?5, \
+             smtp_host = ?6, smtp_port = ?7 WHERE id = ?1",
+            params![
+                account_id,
+                name.trim(),
+                username.trim(),
+                imap_host.trim(),
+                imap_port,
+                smtp_host.trim(),
+                smtp_port
+            ],
+        )?;
+        conn.query_row(
+            &format!("SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE id = ?1"),
+            params![account_id],
+            row_to_account,
+        )
+        .optional()?
+        .ok_or_else(|| anyhow::anyhow!("аккаунт не найден"))
+    }
+
     pub fn remove_account(&self, account_id: &str) -> Result<()> {
         let conn = self.lock();
         conn.execute("DELETE FROM accounts WHERE id = ?1", params![account_id])?;
