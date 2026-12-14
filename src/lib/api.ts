@@ -83,4 +83,5 @@ export const api = {
   importDevSecrets: () => call<number>("import_dev_secrets"),
   restartApp: () => call<null>("restart_app"),
   installUpdateNow: () => call<null>("install_update_now"),
+  openExternal: (url: string) => call<null>("open_external", { url }),
 };

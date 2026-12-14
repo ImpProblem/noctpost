@@ -40,7 +40,11 @@ export function useWheelSwipe(
       event.preventDefault();
       if (fired) return;
 
-      accumulated = Math.max(-160, Math.min(160, accumulated + event.deltaX));
+      // macOS reports the scroll delta: fingers moving left give a positive
+      // deltaX. The row should follow the fingers, so flip the sign and damp
+      // the raw trackpad/momentum values before they drive the gesture.
+      const step = -event.deltaX * 0.45;
+      accumulated = Math.max(-160, Math.min(160, accumulated + step));
       current.onProgress(accumulated);
 
       window.clearTimeout(settle);

@@ -583,6 +583,9 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "install_update_now":
       result = null;
       break;
+    case "open_external":
+      result = null;
+      break;
     case "import_dev_secrets":
       result = 0;
       break;

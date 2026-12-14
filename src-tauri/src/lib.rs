@@ -656,6 +656,28 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// Open http(s)/mailto/tel links in the user's default app. Kept in Rust so
+/// email links do not depend on the webview's window.open or on a JS plugin
+/// chunk loading inside the sandboxed message frame.
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let allowed = ["http://", "https://", "mailto:", "tel:"];
+    if !allowed.iter().any(|prefix| url.starts_with(prefix)) {
+        return Err("unsupported link".to_string());
+    }
+
+    #[cfg(target_os = "macos")]
+    let spawned = std::process::Command::new("/usr/bin/open").arg(&url).spawn();
+    #[cfg(target_os = "windows")]
+    let spawned = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &url])
+        .spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let spawned = std::process::Command::new("xdg-open").arg(&url).spawn();
+
+    spawned.map(|_| ()).map_err(err)
+}
+
 /// Install the pending update the same way the plugin does, except that on
 /// macOS the new files are copied *into* the existing bundle. Renaming a whole
 /// `.app` changes its file id; a Dock pin keeps the old one and macOS then
@@ -1137,6 +1159,7 @@ pub fn run() {
             import_dev_secrets,
             restart_app,
             install_update_now,
+            open_external,
             send_message,
             save_attachment,
             list_rules,
