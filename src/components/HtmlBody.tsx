@@ -6,14 +6,13 @@ const STYLES = `
   body {
     color: #d3d8e0;
     font: 14px/1.62 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
-    word-break: break-word;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   div { max-width: 100%; }
   a { color: #c4b5fd; text-decoration: none; border-bottom: 1px solid rgba(167,139,250,.35); }
   img, video { max-width: 100%; height: auto; }
   table { max-width: 100%; border-collapse: collapse; }
-  td, th { overflow-wrap: anywhere; }
+  td, th { overflow-wrap: break-word; }
   blockquote {
     margin: 8px 0; padding-left: 10px;
     border-left: 2px solid #2a2f37; color: #a2aab7;
