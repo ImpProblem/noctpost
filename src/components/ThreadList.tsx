@@ -1,11 +1,20 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
 import type { Account, ThreadSummary } from "../types";
-import type { ContextMenuItem } from "../state/store";
+import type { ContextMenuItem, SwipeAction } from "../state/store";
 import { EmptyArt } from "./EmptyArt";
-import { Icon, StarIcon } from "./Icon";
+import { Icon, StarIcon, type IconName } from "./Icon";
+
+const SWIPE_META: Record<SwipeAction, { icon: IconName; hex: string }> = {
+  none: { icon: "x", hex: "#7d8590" },
+  archive: { icon: "archive", hex: "#8b5cf6" },
+  trash: { icon: "trash", hex: "#ff6b6b" },
+  read: { icon: "check", hex: "#4ea1ff" },
+  star: { icon: "star", hex: "#f2c14e" },
+  snooze: { icon: "clock", hex: "#a78bfa" },
+};
 
 const TITLES: Record<string, string> = {
   unified: "Единый инбокс",
@@ -51,6 +60,14 @@ function ThreadRow({
   const openComposer = useMail((s) => s.openComposer);
   const openContextMenu = useMail((s) => s.openContextMenu);
   const bulk = useMail((s) => s.bulk);
+  const rowActions = useMail((s) => s.rowActions);
+  const swipeLeft = useMail((s) => s.swipeLeft);
+  const swipeRight = useMail((s) => s.swipeRight);
+  const [swipeDx, setSwipeDx] = useState(0);
+  const [swiping, setSwiping] = useState(false);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const swipeArmed = useRef(false);
+  const didSwipe = useRef(false);
   const active = selectedId === thread.id;
   const inSelection = selection.includes(thread.id);
   const selected = inSelection;
@@ -96,23 +113,111 @@ function ThreadRow({
     openContextMenu(event.clientX, event.clientY, items);
   };
 
+  const runSwipeAction = (action: SwipeAction) => {
+    if (action === "archive") void archive(thread.id);
+    else if (action === "trash") void trash(thread.id);
+    else if (action === "read") void toggleRead(thread.id);
+    else if (action === "star") void toggleStar(thread.id);
+    else if (action === "snooze") openSnooze([thread.id]);
+  };
+
+  const finishSwipe = (dx: number) => {
+    const action = dx < 0 ? swipeLeft : swipeRight;
+    swipeArmed.current = false;
+    setSwiping(false);
+    if (Math.abs(dx) >= 72 && action !== "none") {
+      // Let the row finish sliding out before the list mutates under it.
+      setSwipeDx(dx < 0 ? -320 : 320);
+      window.setTimeout(() => {
+        setSwipeDx(0);
+        runSwipeAction(action);
+      }, 120);
+    } else {
+      setSwipeDx(0);
+    }
+  };
+
+  const swipeAction = swipeDx < 0 ? swipeLeft : swipeRight;
+  const swipeMeta = SWIPE_META[swipeAction];
+  const swipeIconVisible = (swiping || swipeDx !== 0) && swipeAction !== "none";
+  const swipeStrength = Math.min(1, Math.abs(swipeDx) / 110);
+
   return (
     <div
       onContextMenu={openMenu}
       className={`thread-row${thread.unread ? " unread" : ""}${active ? " active" : ""}${
         selected ? " selected" : ""
-      }${archiving ? " archiving" : ""}`}
-      onClick={(event) =>
+      }${archiving ? " archiving" : ""}${swiping ? " swiping" : ""}`}
+      style={{
+        background: swipeIconVisible ? `${swipeMeta.hex}16` : undefined,
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        if ((event.target as HTMLElement).closest("button")) return;
+        swipeStart.current = { x: event.clientX, y: event.clientY };
+        swipeArmed.current = false;
+        didSwipe.current = false;
+      }}
+      onPointerMove={(event) => {
+        const start = swipeStart.current;
+        if (!start) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        if (!swipeArmed.current) {
+          if (Math.abs(dx) < 10 || Math.abs(dx) <= Math.abs(dy)) return;
+          swipeArmed.current = true;
+          didSwipe.current = true;
+          setSwiping(true);
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        setSwipeDx(Math.max(-160, Math.min(160, dx)));
+      }}
+      onPointerUp={() => {
+        const start = swipeStart.current;
+        swipeStart.current = null;
+        if (!start) return;
+        if (swipeArmed.current) finishSwipe(swipeDx);
+      }}
+      onPointerCancel={() => {
+        swipeStart.current = null;
+        swipeArmed.current = false;
+        setSwiping(false);
+        setSwipeDx(0);
+      }}
+      onClick={(event) => {
+        if (didSwipe.current) {
+          didSwipe.current = false;
+          return;
+        }
         void clickThread(
           thread.id,
           event.shiftKey ? "range" : event.metaKey || event.ctrlKey ? "toggle" : "single",
-        )
-      }
+        );
+      }}
       onDoubleClick={() => void select(thread.id)}
       role="button"
       tabIndex={-1}
       aria-selected={selected}
     >
+      {swipeIconVisible && (
+        <span
+          className="row-swipe-icon"
+          style={{
+            [swipeDx > 0 ? "left" : "right"]: 18,
+            color: swipeMeta.hex,
+            opacity: 0.35 + swipeStrength * 0.65,
+          }}
+        >
+          <Icon name={swipeMeta.icon} size={18} />
+        </span>
+      )}
+      <div
+        className="row-content"
+        style={{
+          transform: swipeDx !== 0 ? `translateX(${swipeDx}px)` : undefined,
+          transition: swiping ? "none" : "transform 160ms cubic-bezier(0.2, 0.9, 0.25, 1)",
+        }}
+      >
       <button
         type="button"
         className={`row-avatar-btn${inSelection ? " checked" : ""}`}
@@ -173,7 +278,8 @@ function ThreadRow({
         </div>
       </div>
 
-      <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+      {rowActions && (
+        <div className="row-actions" onClick={(e) => e.stopPropagation()}>
         <button
           className={`star-btn${thread.starred ? " on" : ""}`}
           data-tip={thread.starred ? "Убрать из избранного (S)" : "В избранное (S)"}
@@ -202,6 +308,8 @@ function ThreadRow({
         >
           <Icon name="archive" size={13} />
         </button>
+        </div>
+      )}
       </div>
     </div>
   );

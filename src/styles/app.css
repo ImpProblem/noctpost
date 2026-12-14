@@ -299,7 +299,6 @@ html.platform-mac .sidebar {
   background: var(--accent);
   border-color: var(--accent);
   font-weight: 650;
-  animation: pulse 1400ms ease-in-out infinite;
 }
 
 .version-chip.ready:hover:not(:disabled) {
@@ -1489,15 +1488,43 @@ body.resizing iframe {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
   height: 64px;
-  padding: 0 12px 0 16px;
+  padding: 0;
   border-bottom: 1px solid var(--border-soft);
   cursor: default;
   width: 100%;
   text-align: left;
   overflow: hidden;
   transition: background 90ms ease;
+  touch-action: pan-y;
+}
+
+.row-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 12px 0 16px;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.thread-row.swiping {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.row-swipe-icon {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  transition: opacity 90ms ease;
 }
 
 .thread-row:hover {
@@ -2890,13 +2917,13 @@ body.resizing iframe {
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  gap: 8px;
   align-items: center;
   z-index: 70;
   pointer-events: none;
 }
 
 .toast {
+  position: relative;
   padding: 8px 14px;
   border-radius: 9px;
   background: #1b2028;
@@ -2904,10 +2931,49 @@ body.resizing iframe {
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
   font-size: 12.5px;
   color: var(--text);
-  animation: rise-in 160ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  animation: toast-fade 160ms ease;
   display: flex;
   align-items: center;
   gap: 8px;
+  transform-origin: top center;
+  transition: transform 170ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 140ms ease,
+    margin-top 170ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  touch-action: pan-y;
+  user-select: none;
+}
+
+/* Fold newer toasts over the older ones instead of growing a tall column. */
+.toast + .toast {
+  margin-top: -30px;
+}
+
+/* Hovering fans the folded stack out so every notice can be read and used. */
+.toast-layer:hover .toast {
+  margin-top: 8px;
+}
+
+.toast-layer:hover .toast:not(:last-child) {
+  transform: none !important;
+  opacity: 1 !important;
+}
+
+.toast.dragging {
+  transition: none;
+  cursor: grabbing;
+}
+
+.toast:not(.dragging) {
+  cursor: grab;
+}
+
+.toast.leaving {
+  pointer-events: none;
+}
+
+@keyframes toast-fade {
+  from {
+    opacity: 0;
+  }
 }
 
 .toast-timer {
@@ -3353,6 +3419,56 @@ body.resizing iframe {
 .settings-account-name {
   font-size: 13px;
   color: var(--text);
+}
+
+.settings-select {
+  height: 26px;
+  flex: none;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  padding: 0 6px;
+  font-size: 12px;
+  outline: none;
+}
+
+.settings-select:focus {
+  border-color: var(--accent-line);
+}
+
+.settings-select option {
+  background: #12161c;
+  color: var(--text);
+}
+
+.undo-delay {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.undo-delay input {
+  width: 52px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  padding: 0 6px;
+  font-size: 12px;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.undo-delay input:focus {
+  border-color: var(--accent-line);
+}
+
+.undo-delay-unit {
+  font-size: 11px;
+  color: var(--text-4);
 }
 
 .settings-account-email {

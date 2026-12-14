@@ -187,14 +187,28 @@ interface MailState {
   step: (delta: number) => void;
   setPaletteOpen: (open: boolean) => void;
   pushToast: (text: string) => void;
-  pushToastAction: (text: string, label: string, run: () => void) => void;
+  pushToastAction: (text: string, label: string, run: () => void, duration?: number) => void;
+  dismissToast: (id: number) => void;
+  undoSeconds: number;
+  setUndoSeconds: (seconds: number) => void;
+  rowActions: boolean;
+  setRowActions: (enabled: boolean) => void;
+  swipeLeft: SwipeAction;
+  swipeRight: SwipeAction;
+  setSwipeAction: (side: "left" | "right", action: SwipeAction) => void;
 }
+
+export type SwipeAction = "none" | "archive" | "trash" | "read" | "star" | "snooze";
 
 let toastSeq = 0;
 
 const DRAFT_KEY = "noct.draft";
 const TRUSTED_KEY = "noct.trusted";
-const UNDO_TTL_MS = 5000;
+const UNDO_SECONDS_KEY = "noct.undoSeconds";
+const DEFAULT_UNDO_SECONDS = 5;
+const ROW_ACTIONS_KEY = "noct.rowActions";
+const SWIPE_LEFT_KEY = "noct.swipeLeft";
+const SWIPE_RIGHT_KEY = "noct.swipeRight";
 
 type UndoKind = "archive" | "trash" | "read" | "star" | "selection";
 
@@ -225,6 +239,45 @@ function persistDraft(draft: ComposerDraft | null) {
     }
   } catch {
     // private mode, ignore
+  }
+}
+
+const SWIPE_ACTIONS: SwipeAction[] = [
+  "none",
+  "archive",
+  "trash",
+  "read",
+  "star",
+  "snooze",
+];
+
+function loadSwipeAction(key: string, fallback: SwipeAction): SwipeAction {
+  try {
+    const raw = localStorage.getItem(key) as SwipeAction | null;
+    if (raw && SWIPE_ACTIONS.includes(raw)) return raw;
+  } catch {
+    // private mode, ignore
+  }
+  return fallback;
+}
+
+function loadRowActions(): boolean {
+  try {
+    return localStorage.getItem(ROW_ACTIONS_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function loadUndoSeconds(): number {
+  try {
+    const raw = localStorage.getItem(UNDO_SECONDS_KEY);
+    if (raw === null) return DEFAULT_UNDO_SECONDS;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) return DEFAULT_UNDO_SECONDS;
+    return Math.min(60, Math.round(value));
+  } catch {
+    return DEFAULT_UNDO_SECONDS;
   }
 }
 
@@ -325,7 +378,9 @@ export const useMail = create<MailState>((set, get) => {
     previous: Record<string, boolean> = {},
     flags: Record<string, { archived: boolean; trashed: boolean }> = {},
     selection?: { ids: string[]; anchor: string | null; selectedId: string | null },
-  ): UndoEntry => {
+  ): UndoEntry | null => {
+    const ttl = Math.max(0, get().undoSeconds) * 1000;
+    if (ttl === 0) return null;
     const now = Date.now();
     undoStack = undoStack.filter((entry) => entry.expiresAt > now);
     const entry: UndoEntry = {
@@ -335,7 +390,7 @@ export const useMail = create<MailState>((set, get) => {
       previous,
       flags,
       selection,
-      expiresAt: now + UNDO_TTL_MS,
+      expiresAt: now + ttl,
     };
     undoStack.push(entry);
     return entry;
@@ -390,6 +445,17 @@ export const useMail = create<MailState>((set, get) => {
     } catch (error) {
       get().pushToast(`Не удалось отменить: ${String(error)}`);
     }
+  };
+
+  /// The undo toast lives exactly as long as the undo window; with the delay
+  /// set to zero there is nothing to undo, so the plain confirmation stands.
+  const pushUndoToast = (text: string, entry: UndoEntry | null) => {
+    const remaining = entry ? entry.expiresAt - Date.now() : 0;
+    if (!entry || remaining <= 0) {
+      get().pushToast(text);
+      return;
+    }
+    get().pushToastAction(text, "Отменить", () => void undoEntry(entry), remaining);
   };
 
   const selectSingle = async (id: string) => {
@@ -448,6 +514,10 @@ export const useMail = create<MailState>((set, get) => {
         return true;
       }
     })(),
+    undoSeconds: loadUndoSeconds(),
+    rowActions: loadRowActions(),
+    swipeLeft: loadSwipeAction(SWIPE_LEFT_KEY, "archive"),
+    swipeRight: loadSwipeAction(SWIPE_RIGHT_KEY, "read"),
     toasts: [],
 
     init: async () => {
@@ -571,7 +641,7 @@ export const useMail = create<MailState>((set, get) => {
         await get().select(neighbour?.id ?? null);
       }
       const undo = pushUndo("trash", [id], {}, flags);
-      get().pushToastAction("В корзине", "Отменить", () => void undoEntry(undo));
+      pushUndoToast("В корзине", undo);
     },
 
     syncAccount: async (id) => {
@@ -641,6 +711,34 @@ export const useMail = create<MailState>((set, get) => {
         localStorage.setItem("noct.notify", enabled ? "on" : "off");
       } catch {
         // ignore
+      }
+    },
+
+    setUndoSeconds: (seconds) => {
+      const value = Math.min(60, Math.max(0, Math.round(seconds)));
+      set({ undoSeconds: value });
+      try {
+        localStorage.setItem(UNDO_SECONDS_KEY, String(value));
+      } catch {
+        // private mode, ignore
+      }
+    },
+
+    setRowActions: (enabled) => {
+      set({ rowActions: enabled });
+      try {
+        localStorage.setItem(ROW_ACTIONS_KEY, enabled ? "on" : "off");
+      } catch {
+        // private mode, ignore
+      }
+    },
+
+    setSwipeAction: (side, action) => {
+      set(side === "left" ? { swipeLeft: action } : { swipeRight: action });
+      try {
+        localStorage.setItem(side === "left" ? SWIPE_LEFT_KEY : SWIPE_RIGHT_KEY, action);
+      } catch {
+        // private mode, ignore
       }
     },
 
@@ -971,12 +1069,22 @@ export const useMail = create<MailState>((set, get) => {
         }
       };
 
-      const timer = window.setTimeout(() => void deliver(), 5000);
-      get().pushToastAction("Отправка через 5 секунд", "Отменить", () => {
-        window.clearTimeout(timer);
-        persistDraft(snapshot);
-        set({ composer: snapshot });
-      });
+      const delay = Math.max(0, get().undoSeconds) * 1000;
+      if (delay === 0) {
+        void deliver();
+        return;
+      }
+      const timer = window.setTimeout(() => void deliver(), delay);
+      get().pushToastAction(
+        `Отправка через ${Math.round(delay / 1000)} с`,
+        "Отменить",
+        () => {
+          window.clearTimeout(timer);
+          persistDraft(snapshot);
+          set({ composer: snapshot });
+        },
+        delay,
+      );
     },
 
     openSnooze: (ids) => {
@@ -1335,14 +1443,7 @@ export const useMail = create<MailState>((set, get) => {
         archive: "в архиве",
         trash: "в корзине",
       };
-      const entry = undo;
-      get().pushToastAction(
-        `${count} ${lettersWord(count)} ${labels[action]}`,
-        "Отменить",
-        () => {
-          if (entry) void undoEntry(entry);
-        },
-      );
+      pushUndoToast(`${count} ${lettersWord(count)} ${labels[action]}`, undo);
     },
 
     undoLast: async () => {
@@ -1383,11 +1484,7 @@ export const useMail = create<MailState>((set, get) => {
       const boot = await api.bootstrap();
       set({ folders: boot.folders, accounts: boot.accounts });
       const undo = pushUndo("read", [id], { [id]: thread.unread });
-      get().pushToastAction(
-        read ? "Помечено прочитанным" : "Помечено непрочитанным",
-        "Отменить",
-        () => void undoEntry(undo),
-      );
+      pushUndoToast(read ? "Помечено прочитанным" : "Помечено непрочитанным", undo);
     },
 
     toggleStar: async (id) => {
@@ -1402,11 +1499,7 @@ export const useMail = create<MailState>((set, get) => {
             : s.detail,
       }));
       const undo = pushUndo("star", [id], { [id]: previousStarred });
-      get().pushToastAction(
-        starred ? "В избранном" : "Убрано из избранного",
-        "Отменить",
-        () => void undoEntry(undo),
-      );
+      pushUndoToast(starred ? "В избранном" : "Убрано из избранного", undo);
       const boot = await api.bootstrap();
       set({
         accounts: boot.accounts,
@@ -1443,7 +1536,7 @@ export const useMail = create<MailState>((set, get) => {
         await get().select(neighbour?.id ?? null);
       }
       const undo = pushUndo("archive", [id], {}, flags);
-      get().pushToastAction("В архиве", "Отменить", () => void undoEntry(undo));
+      pushUndoToast("В архиве", undo);
     },
 
     step: (delta) => {
@@ -1468,14 +1561,18 @@ export const useMail = create<MailState>((set, get) => {
       }, 2600);
     },
 
-    pushToastAction: (text, label, run) => {
+    pushToastAction: (text, label, run, duration = 5200) => {
       const id = ++toastSeq;
       set((s) => ({
-        toasts: [...s.toasts, { id, text, actionLabel: label, action: run, duration: 5200 }],
+        toasts: [...s.toasts, { id, text, actionLabel: label, action: run, duration }],
       }));
       window.setTimeout(() => {
         set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-      }, 5200);
+      }, duration);
+    },
+
+    dismissToast: (id) => {
+      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
     },
   };
 });

@@ -3,6 +3,7 @@ import { APP_VERSION } from "../lib/app-info";
 import { isTauri } from "../lib/api";
 import { playNewMailSound } from "../lib/notify-sound";
 import { useMail } from "../state/store";
+import type { SwipeAction } from "../state/store";
 import { Icon } from "./Icon";
 
 const SHORTCUTS: Array<[string, string]> = [
@@ -24,14 +25,24 @@ const SHORTCUTS: Array<[string, string]> = [
   ["⌘ 1…7", "переключить папку"],
 ];
 
-type SettingsTab = "accounts" | "notifications" | "keys" | "about";
+type SettingsTab = "accounts" | "notifications" | "behavior" | "keys" | "about";
 
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "accounts", label: "Аккаунты" },
   { id: "notifications", label: "Уведомления" },
+  { id: "behavior", label: "Поведение" },
   { id: "keys", label: "Клавиши" },
   { id: "about", label: "О программе" },
 ];
+
+const SWIPE_LABELS: Record<SwipeAction, string> = {
+  none: "Ничего",
+  archive: "В архив",
+  trash: "В корзину",
+  read: "Прочитано",
+  star: "В избранное",
+  snooze: "Отложить",
+};
 
 export function SettingsDialog() {
   const open = useMail((s) => s.settingsOpen);
@@ -52,6 +63,13 @@ export function SettingsDialog() {
   const checkUpdate = useMail((s) => s.checkUpdate);
   const downloadUpdate = useMail((s) => s.downloadUpdate);
   const installUpdate = useMail((s) => s.installUpdate);
+  const rowActions = useMail((s) => s.rowActions);
+  const setRowActions = useMail((s) => s.setRowActions);
+  const swipeLeft = useMail((s) => s.swipeLeft);
+  const swipeRight = useMail((s) => s.swipeRight);
+  const setSwipeAction = useMail((s) => s.setSwipeAction);
+  const undoSeconds = useMail((s) => s.undoSeconds);
+  const setUndoSeconds = useMail((s) => s.setUndoSeconds);
 
   const [confirming, setConfirming] = useState<string | null>(null);
   const [tab, setTab] = useState<SettingsTab>("accounts");
@@ -109,7 +127,7 @@ export function SettingsDialog() {
           </div>
           <div style={{ flex: 1 }}>
             <div className="dialog-title">Настройки</div>
-            <div className="dialog-sub">Аккаунты, уведомления, клавиши и сборка</div>
+            <div className="dialog-sub">Аккаунты, уведомления, поведение, клавиши и сборка</div>
           </div>
           <button className="icon-btn" data-tip="Закрыть (Esc)" onClick={close}>
             <Icon name="x" size={14} />
@@ -347,6 +365,101 @@ export function SettingsDialog() {
                     <span className="toggle-knob" />
                   </span>
                 </button>
+              </div>
+            </div>
+          )}
+
+          {tab === "behavior" && (
+            <div className="settings-section">
+              <div className="settings-label">Список писем</div>
+              <div className="settings-account">
+                <div className="settings-account-text">
+                  <div className="settings-account-name">Кнопки при наведении</div>
+                  <div className="settings-account-email">
+                    Звезда, прочитано, отложить и архив справа в строке письма
+                  </div>
+                </div>
+                <button
+                  className={`toggle${rowActions ? " on" : ""}`}
+                  data-tip={rowActions ? "Скрыть кнопки" : "Показывать кнопки"}
+                  onClick={() => setRowActions(!rowActions)}
+                >
+                  <span className="toggle-track">
+                    <span className="toggle-knob" />
+                  </span>
+                </button>
+              </div>
+
+              <div className="settings-account">
+                <div className="settings-account-text">
+                  <div className="settings-account-name">Смахнуть влево</div>
+                  <div className="settings-account-email">Жест справа налево по строке письма</div>
+                </div>
+                <select
+                  className="settings-select"
+                  value={swipeLeft}
+                  onChange={(event) =>
+                    setSwipeAction("left", event.target.value as SwipeAction)
+                  }
+                >
+                  {(Object.keys(SWIPE_LABELS) as SwipeAction[]).map((action) => (
+                    <option key={action} value={action}>
+                      {SWIPE_LABELS[action]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="settings-account">
+                <div className="settings-account-text">
+                  <div className="settings-account-name">Смахнуть вправо</div>
+                  <div className="settings-account-email">Жест слева направо по строке письма</div>
+                </div>
+                <select
+                  className="settings-select"
+                  value={swipeRight}
+                  onChange={(event) =>
+                    setSwipeAction("right", event.target.value as SwipeAction)
+                  }
+                >
+                  {(Object.keys(SWIPE_LABELS) as SwipeAction[]).map((action) => (
+                    <option key={action} value={action}>
+                      {SWIPE_LABELS[action]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="settings-label" style={{ marginTop: 18 }}>
+                Отмена действий
+              </div>
+              <div className="settings-account">
+                <div className="settings-account-text">
+                  <div className="settings-account-name">Сколько ждать отмены</div>
+                  <div className="settings-account-email">
+                    Кнопка «Отменить» в тосте и ⌘Z. 0 — без отмены.
+                  </div>
+                </div>
+                <div className="undo-delay">
+                  {[0, 5, 10].map((seconds) => (
+                    <button
+                      key={seconds}
+                      className={`chip${undoSeconds === seconds ? " active" : ""}`}
+                      onClick={() => setUndoSeconds(seconds)}
+                    >
+                      {seconds === 0 ? "Выкл" : `${seconds} с`}
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={undoSeconds}
+                    aria-label="Своё время отмены, секунд"
+                    onChange={(event) => setUndoSeconds(Number(event.target.value))}
+                  />
+                  <span className="undo-delay-unit">с</span>
+                </div>
               </div>
             </div>
           )}
