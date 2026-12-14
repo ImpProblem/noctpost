@@ -1609,9 +1609,9 @@ body.resizing iframe {
 }
 
 .row-sender {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1645,8 +1645,8 @@ body.resizing iframe {
 }
 
 .thread-row.unread .row-sender {
-  color: var(--text);
-  font-weight: 650;
+  color: var(--text-2);
+  font-weight: 600;
 }
 
 .row-flags {
@@ -1686,7 +1686,8 @@ body.resizing iframe {
 }
 
 .row-subject {
-  font-size: 12.5px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
@@ -1698,7 +1699,7 @@ body.resizing iframe {
 
 .thread-row.unread .row-subject {
   color: var(--text);
-  font-weight: 560;
+  font-weight: 650;
 }
 
 .row-snippet {
@@ -2120,6 +2121,40 @@ body.resizing iframe {
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
+}
+
+.msg-sender-btn {
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+.msg-sender-btn .msg-name,
+.msg-sender-btn .msg-email {
+  display: block;
+}
+
+.msg-sender-btn:hover .msg-name {
+  color: var(--accent);
+}
+
+.msg-sender-btn:hover .msg-email {
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+}
+
+.msg-sender-btn:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 3px;
 }
 
 .msg-email {

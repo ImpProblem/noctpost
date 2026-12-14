@@ -13,6 +13,20 @@ import {
 import { Icon, StarIcon } from "./Icon";
 import { MessageBody } from "./MessageBody";
 
+/** Hand a URL to the system browser; Tauri has no window.open fallback. */
+async function openInBrowser(url: string) {
+  if (!isTauri) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  try {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(url);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
 export function Reader() {
   const detail = useMail((s) => s.detail);
   const loading = useMail((s) => s.detailLoading);
@@ -251,8 +265,45 @@ export function Reader() {
                   {initials(message.from.name, message.from.email)}
                 </div>
                 <div className="msg-who">
-                  <div className="msg-name">{displayName(message.from)}</div>
-                  <div className="msg-email">{message.from.email}</div>
+                  <button
+                    type="button"
+                    className="msg-sender-btn"
+                    data-tip="Написать, скопировать адрес или открыть домен"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      const email = message.from.email.trim();
+                      const domain = email.split("@")[1] ?? "";
+                      openContextMenu(event.clientX, event.clientY, [
+                        {
+                          label: "Написать письмо",
+                          icon: "reply",
+                          run: () => void openComposer("new", undefined, { to: email, skipSavedDraft: true }),
+                        },
+                        {
+                          label: "Скопировать адрес",
+                          icon: "copy",
+                          run: () => {
+                            void navigator.clipboard
+                              .writeText(email)
+                              .then(() => pushToast("Адрес скопирован"))
+                              .catch(() => pushToast("Не удалось скопировать"));
+                          },
+                        },
+                        ...(domain
+                          ? [
+                              {
+                                label: `Открыть ${domain}`,
+                                icon: "external" as const,
+                                run: () => void openInBrowser(`https://${domain}`),
+                              },
+                            ]
+                          : []),
+                      ]);
+                    }}
+                  >
+                    <span className="msg-name">{displayName(message.from)}</span>
+                    <span className="msg-email">{message.from.email}</span>
+                  </button>
                   <div className="msg-recipients">
                     {message.to.length > 0 && recipientEmails(message.to) && (
                       <>

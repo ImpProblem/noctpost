@@ -135,7 +135,8 @@ function ThreadRow({
 
       <div className="row-main">
         <div className="row-top">
-          <span className="row-sender">{threadSender(thread)}</span>
+          {thread.unread && <span className="unread-dot" />}
+          <span className="row-subject">{thread.subject}</span>
           {thread.hasAttachments && (
             <Icon name="paperclip" size={11} style={{ color: "var(--text-4)", flex: "none" }} />
           )}
@@ -153,8 +154,7 @@ function ThreadRow({
           <span className="row-time">{formatListDate(thread.lastMessageAt)}</span>
         </div>
         <div className="row-bottom">
-          {thread.unread && <span className="unread-dot" />}
-          <span className="row-subject">{thread.subject}</span>
+          <span className="row-sender">{threadSender(thread)}</span>
           {showAccount && account && (
             <span
               className="row-account"
