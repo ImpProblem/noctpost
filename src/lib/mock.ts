@@ -586,6 +586,9 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "open_external":
       result = null;
       break;
+    case "set_sync_interval":
+      result = null;
+      break;
     case "import_dev_secrets":
       result = 0;
       break;

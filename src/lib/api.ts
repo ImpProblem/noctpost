@@ -84,4 +84,5 @@ export const api = {
   restartApp: () => call<null>("restart_app"),
   installUpdateNow: () => call<null>("install_update_now"),
   openExternal: (url: string) => call<null>("open_external", { url }),
+  setSyncInterval: (seconds: number) => call<null>("set_sync_interval", { seconds }),
 };

@@ -565,12 +565,13 @@ pub fn ingest_raw(
     thread_id
 }
 
-pub fn wait_for_change(account: &Account, password: &str) -> Result<()> {
+pub fn wait_for_change(account: &Account, password: &str, timeout: std::time::Duration) -> Result<bool> {
+    use imap::extensions::idle::WaitOutcome;
     let mut session = open_session(account, password)?;
     session.select("INBOX").context("выбор INBOX для IDLE")?;
-    session.idle()?.wait_keepalive()?;
+    let outcome = session.idle()?.wait_with_timeout(timeout)?;
     session.logout().ok();
-    Ok(())
+    Ok(matches!(outcome, WaitOutcome::MailboxChanged))
 }
 
 /// Marks messages as seen/unseen on the server, so other clients agree with

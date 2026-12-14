@@ -64,6 +64,8 @@ export function SettingsDialog() {
   const setSound = useMail((s) => s.setSound);
   const backgroundEnabled = useMail((s) => s.backgroundEnabled);
   const setBackground = useMail((s) => s.setBackground);
+  const syncMinutes = useMail((s) => s.syncMinutes);
+  const setSyncMinutes = useMail((s) => s.setSyncMinutes);
   const updateVersion = useMail((s) => s.updateVersion);
   const updateStatus = useMail((s) => s.updateStatus);
   const updateProgress = useMail((s) => s.updateProgress);
@@ -445,6 +447,30 @@ export function SettingsDialog() {
               )}
 
               <div className="settings-label" style={IS_MAC ? { marginTop: 18 } : undefined}>
+                Почта
+              </div>
+              <div className="settings-account">
+                <div className="settings-account-text">
+                  <div className="settings-account-name">Проверять почту</div>
+                  <div className="settings-account-email">
+                    IMAP приходит мгновенно через IDLE; интервал — для Gmail и резервной
+                    проверки
+                  </div>
+                </div>
+                <select
+                  className="settings-select"
+                  value={syncMinutes}
+                  onChange={(event) => setSyncMinutes(Number(event.target.value))}
+                >
+                  <option value={1}>Каждую минуту</option>
+                  <option value={5}>Каждые 5 минут</option>
+                  <option value={15}>Каждые 15 минут</option>
+                  <option value={30}>Каждые 30 минут</option>
+                  <option value={0}>Только вручную</option>
+                </select>
+              </div>
+
+              <div className="settings-label" style={{ marginTop: 18 }}>
                 Список писем
               </div>
               <div className="settings-account">

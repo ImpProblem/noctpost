@@ -1,4 +1,6 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use noct_core::{
     Account, Bootstrap, NewAccount, NewRule, OutgoingMessage, Rule, SearchHit, Store, SyncReport,
@@ -13,6 +15,8 @@ const KEYCHAIN_SERVICE: &str = "dev.noctpost.app";
 
 struct AppState {
     store: Arc<Store>,
+    /// Background mail check interval in seconds; 0 means manual only.
+    sync_interval: Arc<AtomicU64>,
 }
 
 fn err<E: std::fmt::Display>(e: E) -> String {
@@ -656,6 +660,12 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+#[tauri::command]
+fn set_sync_interval(state: State<'_, AppState>, seconds: u64) -> Result<(), String> {
+    state.sync_interval.store(seconds, Ordering::Relaxed);
+    Ok(())
+}
+
 /// Open http(s)/mailto/tel links in the user's default app. Kept in Rust so
 /// email links do not depend on the webview's window.open or on a JS plugin
 /// chunk loading inside the sandboxed message frame.
@@ -1043,6 +1053,33 @@ async fn queue_outgoing(draft: serde_json::Value) -> Result<serde_json::Value, S
 
 /// One detached thread per account: IDLE on INBOX, and whenever the server
 /// reports a change we pull the mailbox and tell the UI to refresh.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Sleep until the configured background interval elapses. A zero interval
+/// means "manual only": keep checking the setting until the user changes it.
+fn wait_for_interval(interval: Arc<AtomicU64>) {
+    let mut waited = 0u64;
+    loop {
+        let target = interval.load(Ordering::Relaxed);
+        if target == 0 {
+            std::thread::sleep(Duration::from_secs(15));
+            waited = 0;
+            continue;
+        }
+        if waited >= target {
+            return;
+        }
+        let step = (target - waited).min(15);
+        std::thread::sleep(Duration::from_secs(step));
+        waited += step;
+    }
+}
+
 fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
     let accounts = match store.accounts_for_sync() {
         Ok(accounts) => accounts,
@@ -1052,53 +1089,67 @@ fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
     for account in accounts {
         let store = store.clone();
         let app = handle.clone();
-        std::thread::spawn(move || loop {
-            let password = match password_for(&account.email) {
-                Ok(password) => password,
-                Err(_) => {
-                    std::thread::sleep(std::time::Duration::from_secs(60));
+        std::thread::spawn(move || {
+            let mut first = true;
+            loop {
+                let password = match password_for(&account.email) {
+                    Ok(password) => password,
+                    Err(_) => {
+                        std::thread::sleep(Duration::from_secs(60));
+                        continue;
+                    }
+                };
+                let interval_handle = app.state::<AppState>().sync_interval.clone();
+
+                if account.provider == "gmail" {
+                    wait_for_interval(interval_handle);
+                    if gmail::sync_account(&store, &account).is_ok() {
+                        let _ = app.emit("mail:changed", account.id.clone());
+                    }
                     continue;
                 }
-            };
 
-            if account.provider == "gmail" {
-                std::thread::sleep(std::time::Duration::from_secs(90));
-                if gmail::sync_account(&store, &account).is_ok() {
+                let interval = interval_handle.load(Ordering::Relaxed);
+                // Catch up after a restart or a dropped connection: IDLE only
+                // reports changes that happen while we are listening. In
+                // manual mode this only happens once on launch.
+                let stale = first || (interval > 0 && {
+                    store
+                        .get_account(&account.id)
+                        .ok()
+                        .flatten()
+                        .map(|current| now_ms() - current.last_sync_at > 20_000)
+                        .unwrap_or(true)
+                });
+                first = false;
+                if stale && noct_core::mail::sync_account(&store, &account, &password).is_ok() {
                     let _ = app.emit("mail:changed", account.id.clone());
                 }
-                continue;
-            }
 
-            // Catch up after a restart or a dropped connection: IDLE only
-            // reports changes that happen while we are listening.
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or(0);
-            let stale = store
-                .get_account(&account.id)
-                .ok()
-                .flatten()
-                .map(|current| now_ms - current.last_sync_at > 20_000)
-                .unwrap_or(true);
-            if stale {
-                let caught_up = if account.provider == "gmail" {
-                    gmail::sync_account(&store, &account).is_ok()
+                // IMAP push stays instant; the interval only caps how long a
+                // connection waits before a fallback catch-up pass.
+                let timeout = Duration::from_secs(if interval == 0 {
+                    1740
                 } else {
-                    noct_core::mail::sync_account(&store, &account, &password).is_ok()
-                };
-                if caught_up {
-                    let _ = app.emit("mail:changed", account.id.clone());
+                    interval.max(60)
+                });
+                match noct_core::mail::wait_for_change(&account, &password, timeout) {
+                    Ok(true) => {
+                        if noct_core::mail::sync_account(&store, &account, &password).is_ok() {
+                            let _ = app.emit("mail:changed", account.id.clone());
+                        }
+                    }
+                    Ok(false) => {
+                        // Timed out waiting: refresh only when background sync is on.
+                        if interval > 0
+                            && noct_core::mail::sync_account(&store, &account, &password).is_ok()
+                        {
+                            let _ = app.emit("mail:changed", account.id.clone());
+                        }
+                    }
+                    Err(_) => std::thread::sleep(Duration::from_secs(5)),
                 }
             }
-
-            if noct_core::mail::wait_for_change(&account, &password).is_ok() {
-                if noct_core::mail::sync_account(&store, &account, &password).is_ok() {
-                    let _ = app.emit("mail:changed", account.id.clone());
-                }
-            }
-
-            std::thread::sleep(std::time::Duration::from_secs(5));
         });
     }
 }
@@ -1127,8 +1178,11 @@ pub fn run() {
                 import_accounts(&store, &path);
             }
 
+            app.manage(AppState {
+                store: store.clone(),
+                sync_interval: Arc::new(AtomicU64::new(300)),
+            });
             spawn_watchers(app.handle().clone(), store.clone());
-            app.manage(AppState { store });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1160,6 +1214,7 @@ pub fn run() {
             restart_app,
             install_update_now,
             open_external,
+            set_sync_interval,
             send_message,
             save_attachment,
             list_rules,

@@ -154,6 +154,9 @@ interface MailState {
   setSound: (enabled: boolean) => void;
   backgroundEnabled: boolean;
   setBackground: (enabled: boolean) => void;
+  /** Background mail check interval in minutes; 0 = manual only. */
+  syncMinutes: number;
+  setSyncMinutes: (minutes: number) => void;
   contextMenu: { x: number; y: number; items: ContextMenuItem[] } | null;
   openContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void;
   closeContextMenu: () => void;
@@ -318,6 +321,19 @@ function loadBackground(): boolean {
     // private mode, ignore
   }
   return typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
+}
+
+function loadSyncMinutes(): number {
+  try {
+    const raw = localStorage.getItem("noct.syncMinutes");
+    if (raw !== null) {
+      const value = Number(raw);
+      if (Number.isFinite(value) && value >= 0) return Math.min(60, Math.round(value));
+    }
+  } catch {
+    // private mode, ignore
+  }
+  return 5;
 }
 
 function loadRowActions(): boolean {
@@ -576,6 +592,7 @@ export const useMail = create<MailState>((set, get) => {
     })(),
     soundEnabled: loadSound(),
     backgroundEnabled: loadBackground(),
+    syncMinutes: loadSyncMinutes(),
     undoSeconds: loadUndoSeconds(),
     rowActions: loadRowActions(),
     swipeLeft: loadSwipeAction(SWIPE_LEFT_KEY, "archive"),
@@ -586,6 +603,7 @@ export const useMail = create<MailState>((set, get) => {
       // Read this before anything can select a thread and overwrite the
       // persisted strip through the store subscription.
       const savedTabs = loadTabs();
+      void api.setSyncInterval(get().syncMinutes * 60).catch(() => {});
       const boot = await api.bootstrap();
       set({
         accounts: boot.accounts,
@@ -629,12 +647,17 @@ export const useMail = create<MailState>((set, get) => {
 
     sync: async () => {
       if (get().syncing) return;
+      const inboxUnread = () =>
+        get()
+          .folders.filter((folder) => folder.kind === "inbox")
+          .reduce((sum, folder) => sum + folder.unread, 0);
+      const unreadBefore = inboxUnread();
       set({ syncing: true });
       try {
         const reports = await api.syncAll();
-        const fetched = reports.reduce((sum, report) => sum + report.fetched, 0);
         const failed = reports.filter((report) => report.error);
         await get().reload();
+        const fresh = Math.max(0, inboxUnread() - unreadBefore);
         if (failed.length > 0) {
           const accounts = get().accounts;
           const promptReport = failed.find(
@@ -666,7 +689,9 @@ export const useMail = create<MailState>((set, get) => {
             }
           }
         } else {
-          get().pushToast(fetched > 0 ? `Синхронизировано · ${fetched} писем` : "Новых писем нет");
+          get().pushToast(
+            fresh > 0 ? `Новых писем · ${fresh}` : "Синхронизация завершена",
+          );
         }
       } catch (error) {
         get().pushToast(`Ошибка синхронизации: ${String(error)}`);
@@ -803,6 +828,17 @@ export const useMail = create<MailState>((set, get) => {
       } catch {
         // ignore
       }
+    },
+
+    setSyncMinutes: (minutes) => {
+      const value = Math.min(60, Math.max(0, Math.round(minutes)));
+      set({ syncMinutes: value });
+      try {
+        localStorage.setItem("noct.syncMinutes", String(value));
+      } catch {
+        // ignore
+      }
+      void api.setSyncInterval(value * 60).catch(() => {});
     },
 
     setUndoSeconds: (seconds) => {
