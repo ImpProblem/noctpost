@@ -1807,6 +1807,38 @@ body.resizing iframe {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  container-type: inline-size;
+}
+
+.action.icon-only.has-key {
+  width: auto;
+  padding: 0 7px;
+  gap: 5px;
+}
+
+.action-key {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid transparent;
+  color: var(--text-4);
+}
+
+/* Narrow reader: the icon alone still works, the key hint can go. */
+@container (max-width: 620px) {
+  .action-key {
+    display: none;
+  }
+
+  .action.icon-only.has-key {
+    width: 30px;
+    padding: 0;
+  }
 }
 
 /* Sleeping owl in the corner when the inbox is empty. The PNG has a black

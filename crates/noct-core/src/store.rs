@@ -900,7 +900,8 @@ impl Store {
              from_name = excluded.from_name, from_email = excluded.from_email, \
              to_addr = excluded.to_addr, cc_addr = excluded.cc_addr, \
              subject = excluded.subject, body_text = excluded.body_text, \
-             body_html = excluded.body_html, date = excluded.date, \
+             body_html = excluded.body_html, \
+             date = CASE WHEN excluded.date = 0 THEN messages.date ELSE excluded.date END, \
              has_attachments = excluded.has_attachments",
             params![
                 incoming.id,

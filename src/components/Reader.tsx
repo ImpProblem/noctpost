@@ -128,25 +128,28 @@ export function Reader() {
 
         <div className="reader-toolbar-actions" data-tauri-drag-region>
         <button
-          className={`action icon-only${thread.starred ? " primary" : ""}`}
+          className={`action icon-only has-key${thread.starred ? " primary" : ""}`}
           data-tip="В избранное (S)"
           onClick={() => void toggleStar(thread.id)}
         >
           <StarIcon filled={thread.starred} size={15} />
+          <kbd className="action-key">S</kbd>
         </button>
         <button
-          className="action icon-only"
+          className="action icon-only has-key"
           data-tip="В архив (E)"
           onClick={() => void archive(thread.id)}
         >
           <Icon name="archive" size={15} />
+          <kbd className="action-key">E</kbd>
         </button>
         <button
-          className="action icon-only"
+          className="action icon-only has-key"
           data-tip="Отложить (L)"
           onClick={() => openSnooze([thread.id])}
         >
           <Icon name="clock" size={15} />
+          <kbd className="action-key">L</kbd>
         </button>
         <button
           className="action icon-only"

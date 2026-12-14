@@ -186,7 +186,7 @@ fn sync_mailbox(
             .map(u32::to_string)
             .collect::<Vec<_>>()
             .join(",");
-        let messages = match session.uid_fetch(&set, "(UID FLAGS BODY.PEEK[])") {
+        let messages = match session.uid_fetch(&set, "(UID FLAGS INTERNALDATE BODY.PEEK[])") {
             Ok(messages) => messages,
             Err(error) => return Err(anyhow!("fetch {set}: {error}")),
         };
@@ -209,6 +209,7 @@ fn sync_mailbox(
                 mailbox_name,
                 uid,
                 !seen,
+                item.internal_date().map(|date| date.timestamp_millis()),
                 body,
             ) {
                 let thread_id = store.upsert_incoming(&incoming)?;
@@ -255,6 +256,7 @@ fn parse_message(
     mailbox: &str,
     uid: u32,
     unread: bool,
+    fallback_date_ms: Option<i64>,
     raw: &[u8],
 ) -> Option<IncomingMessage> {
     let parser = MessageParser::new();
@@ -275,7 +277,8 @@ fn parse_message(
     let date = parsed
         .date()
         .map(|d| d.to_timestamp() * 1000)
-        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+        .or(fallback_date_ms)
+        .unwrap_or(0);
 
     let mut attachments = Vec::new();
     for (index, part) in parsed.attachments().enumerate() {
@@ -541,7 +544,7 @@ pub fn ingest_raw(
     remote_id: Option<&str>,
     raw: &[u8],
 ) -> Option<String> {
-    let mut incoming = parse_message(account_id, folder_id, mailbox, uid, unread, raw)?;
+    let mut incoming = parse_message(account_id, folder_id, mailbox, uid, unread, None, raw)?;
     if let Some(key) = thread_key_override {
         incoming.thread_key = key.to_string();
     }
