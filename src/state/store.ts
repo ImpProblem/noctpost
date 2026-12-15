@@ -119,6 +119,7 @@ interface MailState {
   requestCloseComposer: () => void;
   cancelCloseComposer: () => void;
   confirmCloseComposer: () => void;
+  saveAndCloseComposer: () => void;
   setComposerMinimized: (minimized: boolean) => void;
   openComposer: (
     mode: ComposeMode,
@@ -301,6 +302,7 @@ function draftHasContent(draft: ComposerDraft): boolean {
 /// land after the delete that replaced it, and two saves cannot race.
 let serverDraftTimer: number | undefined;
 let serverDraftChain: Promise<void> = Promise.resolve();
+let lastDraftErrorAt = 0;
 
 function enqueueServerDraft(task: () => Promise<void>) {
   serverDraftChain = serverDraftChain.then(task, task).catch(() => undefined);
@@ -319,8 +321,15 @@ async function pushDraftToServer(draft: ComposerDraft): Promise<void> {
       threadId: draft.threadId,
       attachments: draft.attachments.map((attachment) => attachment.path),
     });
+    if (useMail.getState().view === "drafts") void useMail.getState().reload();
   } catch {
-    // Best effort: the local copy in localStorage still has the text.
+    // Best effort: the local copy in localStorage still has the text. Warn
+    // once in a while so a broken server draft does not stay invisible.
+    const now = Date.now();
+    if (now - lastDraftErrorAt > 30000) {
+      lastDraftErrorAt = now;
+      useMail.getState().pushToast("Черновик не сохранился на сервере");
+    }
   }
 }
 
@@ -362,6 +371,7 @@ function deleteServerDraft(accountId: string, draftId?: string) {
   enqueueServerDraft(async () => {
     try {
       await api.deleteDraft(accountId, draftId);
+      if (useMail.getState().view === "drafts") void useMail.getState().reload();
     } catch {
       // The next autosave or manual cleanup will replace it on the server.
     }
@@ -1288,6 +1298,17 @@ export const useMail = create<MailState>((set, get) => {
     confirmCloseComposer: () => {
       set({ composerCloseConfirm: false });
       get().closeComposer();
+    },
+
+    saveAndCloseComposer: () => {
+      const draft = get().composer;
+      if (!draft || draft.sending) return;
+      composeSeq += 1;
+      persistDraft({ ...draft, sending: false });
+      flushServerDraftNow(draft);
+      set({ composer: null, composerMinimized: false, composerCloseConfirm: false });
+      get().pushToast("Черновик сохранён");
+      if (get().view === "drafts") void get().reload();
     },
 
     setComposerMinimized: (minimized) => {

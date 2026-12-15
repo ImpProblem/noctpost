@@ -906,8 +906,10 @@ async fn save_draft(
         .map_err(err)?
         .ok_or_else(|| "аккаунт не найден".to_string())?;
     if account.provider == "gmail" {
-        return tauri::async_runtime::spawn_blocking(move || {
-            gmail::save_draft(&store, &account, &input, &draft_id)
+        return tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+            gmail::save_draft(&store, &account, &input, &draft_id)?;
+            let _ = gmail::sync_account(&store, &account);
+            Ok(())
         })
         .await
         .map_err(err)?
@@ -916,7 +918,8 @@ async fn save_draft(
     let password = password_for(&account.email)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
-        noct_core::mail::save_imap_draft(&account, &password, &input, &draft_id)
+        noct_core::mail::save_imap_draft(&account, &password, &input, &draft_id)?;
+        noct_core::mail::sync_drafts(&store, &account, &password)
     })
     .await
     .map_err(err)?
@@ -935,8 +938,10 @@ async fn delete_draft(
         .map_err(err)?
         .ok_or_else(|| "аккаунт не найден".to_string())?;
     if account.provider == "gmail" {
-        return tauri::async_runtime::spawn_blocking(move || {
-            gmail::delete_draft(&store, &account, &draft_id)
+        return tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+            gmail::delete_draft(&store, &account, &draft_id)?;
+            let _ = gmail::sync_account(&store, &account);
+            Ok(())
         })
         .await
         .map_err(err)?
@@ -945,7 +950,8 @@ async fn delete_draft(
     let password = password_for(&account.email)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
-        noct_core::mail::delete_imap_draft(&account, &password, &draft_id)
+        noct_core::mail::delete_imap_draft(&account, &password, &draft_id)?;
+        noct_core::mail::sync_drafts(&store, &account, &password)
     })
     .await
     .map_err(err)?

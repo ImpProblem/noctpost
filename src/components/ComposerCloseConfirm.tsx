@@ -5,7 +5,8 @@ import { Icon } from "./Icon";
 export function ComposerCloseConfirm() {
   const open = useMail((s) => s.composerCloseConfirm);
   const cancel = useMail((s) => s.cancelCloseComposer);
-  const confirm = useMail((s) => s.confirmCloseComposer);
+  const save = useMail((s) => s.saveAndCloseComposer);
+  const discard = useMail((s) => s.confirmCloseComposer);
 
   if (!open) return null;
 
@@ -18,15 +19,20 @@ export function ComposerCloseConfirm() {
           </div>
           <div style={{ flex: 1 }}>
             <div className="dialog-title">Закрыть письмо?</div>
-            <div className="dialog-sub">В черновике есть текст, он будет удалён.</div>
+            <div className="dialog-sub">
+              Черновик можно сохранить — он останется в «Черновиках» и в приложении.
+            </div>
           </div>
         </div>
         <div className="dialog-actions">
+          <button className="btn primary" onClick={save}>
+            Сохранить черновик
+          </button>
           <button className="btn" onClick={cancel}>
             Продолжить редактирование
           </button>
-          <button className="btn danger" onClick={confirm}>
-            Закрыть без сохранения
+          <button className="btn danger" onClick={discard}>
+            Удалить черновик
           </button>
         </div>
       </div>

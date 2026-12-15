@@ -657,32 +657,57 @@ pub fn wait_for_change(account: &Account, password: &str, timeout: std::time::Du
     Ok(matches!(outcome, WaitOutcome::MailboxChanged))
 }
 
-/// Finds the server's Drafts mailbox: special-use flag first, then common
-/// names. SpaceWeb exposes only INBOX until a folder exists, so create the
-/// standard `Drafts` mailbox on demand.
-fn drafts_mailbox(
+/// Looks for the server's Drafts mailbox: special-use flag first, then common
+/// names. Returns `None` when no such folder exists yet.
+fn find_drafts_mailbox(
     session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
-) -> Result<String> {
+) -> Option<String> {
     use imap::types::NameAttribute;
     if let Ok(names) = session.list(None, Some("*")) {
         for name in names.iter() {
             if name.attributes().iter().any(|attribute| {
                 matches!(attribute, NameAttribute::Custom(value) if value.eq_ignore_ascii_case("\\Drafts"))
             }) {
-                return Ok(name.name().to_string());
+                return Some(name.name().to_string());
             }
         }
         for name in names.iter() {
             let lower = name.name().to_lowercase();
             if lower == "drafts" || lower.ends_with("/drafts") || lower.ends_with(".drafts") {
-                return Ok(name.name().to_string());
+                return Some(name.name().to_string());
             }
         }
+    }
+    None
+}
+
+/// SpaceWeb exposes only INBOX until a folder exists, so create the standard
+/// `Drafts` mailbox on demand.
+fn drafts_mailbox(
+    session: &mut imap::Session<native_tls::TlsStream<std::net::TcpStream>>,
+) -> Result<String> {
+    if let Some(mailbox) = find_drafts_mailbox(session) {
+        return Ok(mailbox);
     }
     if session.create("Drafts").is_ok() {
         return Ok("Drafts".to_string());
     }
     Err(anyhow!("не удалось найти или создать папку черновиков"))
+}
+
+/// Mirrors the server Drafts folder into the local store right after a draft
+/// was saved or removed, so the «Черновики» view reflects it without waiting
+/// for the next full folder pass.
+pub fn sync_drafts(store: &Store, account: &Account, password: &str) -> Result<()> {
+    let mut session = open_session(account, password)?;
+    let Some(mailbox) = find_drafts_mailbox(&mut session) else {
+        session.logout().ok();
+        return Ok(());
+    };
+    let folder_id = store.upsert_folder(&account.id, &mailbox, FolderKind::Drafts, 3)?;
+    let _ = sync_mailbox(&mut session, store, account, &mailbox, &folder_id, 100);
+    session.logout().ok();
+    Ok(())
 }
 
 fn drop_draft_copies(
