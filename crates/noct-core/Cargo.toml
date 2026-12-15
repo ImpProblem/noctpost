@@ -16,3 +16,6 @@ native-tls.workspace = true
 mail-parser.workspace = true
 lettre.workspace = true
 mime_guess.workspace = true
+
+[dev-dependencies]
+tear-pbt = { git = "https://github.com/anomalyco/tear" }

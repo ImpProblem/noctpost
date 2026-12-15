@@ -106,4 +106,6 @@ export const api = {
   ) => call<null>("save_draft", { accountId, draftId, input }),
   deleteDraft: (accountId: string, draftId: string) =>
     call<null>("delete_draft", { accountId, draftId }),
+  unsubscribeOneClick: (url: string) =>
+    call<null>("unsubscribe_one_click", { url }),
 };

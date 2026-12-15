@@ -7,3 +7,6 @@ src-tauri/gen/
 *.local
 *.log
 src-tauri/google.secret
+
+# tear-pbt saved counterexamples
+.tear-failures/

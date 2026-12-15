@@ -686,9 +686,38 @@ fn shell_quote(value: &str) -> String {
 }
 
 #[tauri::command]
-fn set_sync_interval(state: State<'_, AppState>, seconds: u64) -> Result<(), String> {
+async fn set_sync_interval(state: State<'_, AppState>, seconds: u64) -> Result<(), String> {
     state.sync_interval.store(seconds, Ordering::Relaxed);
     Ok(())
+}
+
+/// RFC 8058 one-click unsubscribe: the sender's endpoint expects a form POST
+/// with `List-Unsubscribe=One-Click`; a browser cannot send it cross-origin.
+#[tauri::command]
+async fn unsubscribe_one_click(url: String) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(&url).map_err(err)?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Неподдерживаемая ссылка для отписки".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(20))
+            .build()?;
+        let response = client
+            .post(parsed)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body("List-Unsubscribe=One-Click")
+            .send()?;
+        let status = response.status();
+        if status.is_success() || status.is_redirection() {
+            Ok(())
+        } else {
+            Err(anyhow::anyhow!("сервер ответил {status}"))
+        }
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
 }
 
 /// Open http(s)/mailto/tel links in the user's default app. Kept in Rust so
@@ -1441,6 +1470,7 @@ pub fn run() {
             restart_app,
             install_update_now,
             open_external,
+            unsubscribe_one_click,
             set_sync_interval,
             send_message,
             save_draft,

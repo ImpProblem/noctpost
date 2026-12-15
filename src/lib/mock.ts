@@ -624,6 +624,7 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       break;
     case "save_draft":
     case "delete_draft":
+    case "unsubscribe_one_click":
       result = null;
       break;
     case "import_dev_secrets":

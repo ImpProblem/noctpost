@@ -205,6 +205,12 @@ pub struct Message {
     pub unread: bool,
     pub has_attachments: bool,
     pub attachments: Vec<Attachment>,
+    /// RFC 2369 List-Unsubscribe header, raw value.
+    #[serde(default)]
+    pub list_unsubscribe: Option<String>,
+    /// RFC 8058 List-Unsubscribe-Post header, raw value.
+    #[serde(default)]
+    pub list_unsubscribe_post: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -343,6 +349,8 @@ pub struct IncomingMessage {    pub id: String,
     /// Provider-specific message id (Gmail uses its own).
     pub remote_id: Option<String>,
     pub attachments: Vec<IncomingAttachment>,
+    pub list_unsubscribe: Option<String>,
+    pub list_unsubscribe_post: Option<String>,
 }
 
 /// Result of syncing a single account, surfaced to the UI.

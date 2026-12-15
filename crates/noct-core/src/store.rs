@@ -609,7 +609,8 @@ impl Store {
 
         let mut stmt = conn.prepare(
             "SELECT id, thread_id, account_id, from_name, from_email, to_addr, cc_addr, \
-                    subject, body_text, body_html, date, unread, has_attachments \
+                    subject, body_text, body_html, date, unread, has_attachments, \
+                    list_unsubscribe, list_unsubscribe_post \
              FROM messages WHERE thread_id = ?1 ORDER BY date ASC",
         )?;
         let messages = stmt
@@ -628,6 +629,8 @@ impl Store {
                     unread: r.get::<_, i64>(11)? != 0,
                     has_attachments: r.get::<_, i64>(12)? != 0,
                     attachments: Vec::new(),
+                    list_unsubscribe: r.get(13)?,
+                    list_unsubscribe_post: r.get(14)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -679,7 +682,8 @@ impl Store {
 
         let mut stmt = conn.prepare(
             "SELECT id, thread_id, account_id, from_name, from_email, to_addr, cc_addr, \
-                    subject, date, unread, has_attachments \
+                    subject, date, unread, has_attachments, list_unsubscribe, \
+                    list_unsubscribe_post \
              FROM messages WHERE thread_id = ?1 ORDER BY date ASC",
         )?;
         let mut messages = stmt
@@ -698,6 +702,8 @@ impl Store {
                     unread: r.get::<_, i64>(9)? != 0,
                     has_attachments: r.get::<_, i64>(10)? != 0,
                     attachments: Vec::new(),
+                    list_unsubscribe: r.get(11)?,
+                    list_unsubscribe_post: r.get(12)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1857,7 +1863,7 @@ impl Store {
 /// Columns added after the first schema version. SQLite has no
 /// `ADD COLUMN IF NOT EXISTS`, so we check `table_info` first.
 fn migrate_columns(conn: &Connection) {
-    let additions: [(&str, &str, &str); 16] = [
+    let additions: [(&str, &str, &str); 18] = [
         ("accounts", "username", "TEXT NOT NULL DEFAULT ''"),
         ("accounts", "imap_host", "TEXT NOT NULL DEFAULT ''"),
         ("accounts", "imap_port", "INTEGER NOT NULL DEFAULT 993"),
@@ -1874,6 +1880,8 @@ fn migrate_columns(conn: &Connection) {
         ("messages", "uid", "INTEGER NOT NULL DEFAULT 0"),
         ("messages", "message_id_header", "TEXT"),
         ("messages", "remote_id", "TEXT"),
+        ("messages", "list_unsubscribe", "TEXT"),
+        ("messages", "list_unsubscribe_post", "TEXT"),
     ];
 
     for (table, column, decl) in additions {
@@ -1969,8 +1977,9 @@ fn upsert_incoming_tx(
     tx.execute(
         "INSERT INTO messages(id, thread_id, account_id, mailbox, uid, \
          message_id_header, remote_id, from_name, from_email, to_addr, cc_addr, subject, \
-         body_text, body_html, date, unread, has_attachments) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+         body_text, body_html, date, unread, has_attachments, list_unsubscribe, \
+         list_unsubscribe_post) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) \
          ON CONFLICT(id) DO UPDATE SET \
          thread_id = excluded.thread_id, account_id = excluded.account_id, \
          mailbox = excluded.mailbox, uid = excluded.uid, \
@@ -1995,6 +2004,8 @@ fn upsert_incoming_tx(
             incoming.date,
             incoming.unread as i64,
             incoming.has_attachments as i64,
+            incoming.list_unsubscribe,
+            incoming.list_unsubscribe_post,
         ],
     )?;
 

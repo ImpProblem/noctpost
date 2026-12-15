@@ -2,6 +2,8 @@ import { create } from "zustand";
 import { api } from "../lib/api";
 import { checkForUpdate, downloadUpdate, installDownloaded } from "../lib/updater";
 import { loadSignature } from "../lib/signature";
+import { openExternal } from "../lib/open";
+import { parseUnsubscribe } from "../lib/unsubscribe";
 import {
   formatSnooze,
   forwardBlock,
@@ -13,6 +15,7 @@ import type {
   Account,
   AccountViewCount,
   Folder,
+  Message,
   NewRule,
   PersonSuggestion,
   Rule,
@@ -199,6 +202,7 @@ interface MailState {
   toggleStar: (id: string) => Promise<void>;
   archive: (id: string) => Promise<void>;
   loadMessageBodies: (ids: string[]) => void;
+  unsubscribeFrom: (message: Message) => Promise<void>;
   step: (delta: number) => void;
   setPaletteOpen: (open: boolean) => void;
   pushToast: (text: string) => void;
@@ -1897,6 +1901,33 @@ export const useMail = create<MailState>((set, get) => {
 
     loadMessageBodies: (ids) => {
       if (ids.length > 0) enqueueMessageBodies(ids);
+    },
+
+    unsubscribeFrom: async (message) => {
+      const info = parseUnsubscribe(message.listUnsubscribe, message.listUnsubscribePost);
+      if (!info) return;
+      if (info.oneClick) {
+        try {
+          await api.unsubscribeOneClick(info.oneClick);
+          get().pushToast("Вы отписались от рассылки");
+        } catch (error) {
+          get().pushToast(`Не удалось отписаться: ${String(error)}`);
+        }
+        return;
+      }
+      if (info.mailto) {
+        await get().openComposer("new", undefined, {
+          to: info.mailto,
+          skipSavedDraft: true,
+        });
+        get().updateComposer({ subject: info.mailtoSubject || "unsubscribe" });
+        get().pushToast("Письмо для отписки готово — отправьте его");
+        return;
+      }
+      if (info.httpUrl) {
+        await openExternal(info.httpUrl);
+        get().pushToast("Открыли страницу отписки в браузере");
+      }
     },
 
     step: (delta) => {

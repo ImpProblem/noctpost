@@ -2641,7 +2641,7 @@ dependencies = [
 
 [[package]]
 name = "noct-core"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2653,12 +2653,13 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tear-pbt",
  "uuid",
 ]
 
 [[package]]
 name = "noctpost"
-version = "0.3.15"
+version = "0.3.16"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4760,6 +4761,35 @@ dependencies = [
  "thiserror 2.0.21",
  "windows",
  "windows-version",
+]
+
+[[package]]
+name = "tear-pbt"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/tear#1d895602e09b4cd4dd7b6e90430e2d589987c076"
+dependencies = [
+ "serde_json",
+ "tear-pbt-core",
+ "tear-pbt-macros",
+]
+
+[[package]]
+name = "tear-pbt-core"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/tear#1d895602e09b4cd4dd7b6e90430e2d589987c076"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "tear-pbt-macros"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/tear#1d895602e09b4cd4dd7b6e90430e2d589987c076"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

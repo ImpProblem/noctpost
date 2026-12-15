@@ -105,6 +105,8 @@ export interface Message {
   unread: boolean;
   hasAttachments: boolean;
   attachments: Attachment[];
+  listUnsubscribe?: string | null;
+  listUnsubscribePost?: string | null;
 }
 
 export interface MessageBody {

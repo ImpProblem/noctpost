@@ -371,6 +371,16 @@ fn parse_message(
         });
     }
 
+    let raw_header = |name: &str| {
+        parsed
+            .headers()
+            .get(name)
+            .map(|header| String::from_utf8_lossy(header.raw_value()).trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    let list_unsubscribe = raw_header("List-Unsubscribe");
+    let list_unsubscribe_post = raw_header("List-Unsubscribe-Post");
+
     let html = parsed.body_html(0).map(|c| c.to_string());
     let text = parsed
         .body_text(0)
@@ -398,6 +408,8 @@ fn parse_message(
         message_id_header: parsed.message_id().map(str::to_string),
         remote_id: None,
         attachments,
+        list_unsubscribe,
+        list_unsubscribe_post,
     })
 }
 
