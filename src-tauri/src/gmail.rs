@@ -659,6 +659,41 @@ fn sync_full(
     Ok(fetched)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MinimalMessage {
+    #[serde(default)]
+    label_ids: Vec<String>,
+}
+
+/// Label-only Gmail change: update folder/flags locally without pulling the
+/// full raw message and its attachments again.
+fn refresh_labels(
+    tokens: &mut Tokens,
+    store: &Store,
+    account: &Account,
+    folders: &HashMap<String, (String, FolderKind)>,
+    id: &str,
+) -> bool {
+    let Ok(meta) = api::<MinimalMessage>(
+        tokens,
+        reqwest::Method::GET,
+        &format!("/messages/{id}?format=minimal"),
+        None,
+    ) else {
+        return false;
+    };
+    let folder = pick_folder(&meta.label_ids);
+    let Some((folder_id, _)) = folders.get(folder) else {
+        return false;
+    };
+    let unread = meta.label_ids.iter().any(|label| label == "UNREAD");
+    let starred = meta.label_ids.iter().any(|label| label == "STARRED");
+    store
+        .update_remote_metadata(&account.id, id, folder_id, folder, unread, starred)
+        .unwrap_or(false)
+}
+
 fn sync_incremental(
     tokens: &mut Tokens,
     store: &Store,
@@ -666,7 +701,8 @@ fn sync_incremental(
     folders: &HashMap<String, (String, FolderKind)>,
     start_history: &str,
 ) -> Result<Option<i64>> {
-    let mut changed: Vec<String> = Vec::new();
+    let mut added_ids: Vec<String> = Vec::new();
+    let mut touched_ids: Vec<String> = Vec::new();
     let mut deleted: Vec<String> = Vec::new();
     let mut page_token: Option<String> = None;
     let mut latest_history = String::new();
@@ -686,13 +722,13 @@ fn sync_incremental(
         };
         for entry in response.history {
             for added in entry.messages_added {
-                changed.push(added.message.id);
+                added_ids.push(added.message.id);
             }
             for change in entry.labels_added {
-                changed.push(change.message.id);
+                touched_ids.push(change.message.id);
             }
             for change in entry.labels_removed {
-                changed.push(change.message.id);
+                touched_ids.push(change.message.id);
             }
             for gone in entry.messages_deleted {
                 deleted.push(gone.message.id);
@@ -711,9 +747,17 @@ fn sync_incremental(
         let _ = store.delete_messages_by_remote(&account.id, &deleted);
     }
 
+    // Existing messages that only changed labels are refreshed from the
+    // minimal representation; unknown ids still need a full fetch.
+    for id in touched_ids {
+        if !refresh_labels(tokens, store, account, folders, &id) {
+            added_ids.push(id);
+        }
+    }
+
     let mut seen = std::collections::HashSet::new();
     let mut fetched = 0i64;
-    for id in changed {
+    for id in added_ids {
         if !seen.insert(id.clone()) {
             continue;
         }

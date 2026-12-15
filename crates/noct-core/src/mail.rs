@@ -228,6 +228,8 @@ fn sync_mailbox(
             Err(error) => return Err(anyhow!("fetch {set}: {error}")),
         };
 
+        let mut batch: Vec<IncomingMessage> = Vec::new();
+        let mut stars: Vec<bool> = Vec::new();
         for item in messages.iter() {
             let (Some(uid), Some(body)) = (item.uid, item.body()) else {
                 continue;
@@ -249,12 +251,22 @@ fn sync_mailbox(
                 item.internal_date().map(|date| date.timestamp_millis()),
                 body,
             ) {
-                let thread_id = store.upsert_incoming(&incoming)?;
-                if flagged {
-                    store.set_thread_starred(&thread_id, true)?;
-                }
-                fetched += 1;
+                batch.push(incoming);
+                stars.push(flagged);
             }
+        }
+
+        if !batch.is_empty() {
+            // One transaction for the whole fetch chunk instead of one per mail.
+            let thread_ids = store.upsert_incoming_batch(&batch)?;
+            for (index, starred) in stars.iter().enumerate() {
+                if *starred {
+                    if let Some(thread_id) = thread_ids.get(index) {
+                        store.set_thread_starred(thread_id, true)?;
+                    }
+                }
+            }
+            fetched += batch.len() as i64;
         }
     }
 

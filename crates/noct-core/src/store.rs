@@ -872,120 +872,42 @@ impl Store {
     pub fn upsert_incoming(&self, incoming: &IncomingMessage) -> Result<String> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
-
-        let existing: Option<String> = tx
-            .query_row(
-                "SELECT id FROM threads WHERE account_id = ?1 AND thread_key = ?2 AND thread_key <> ''",
-                params![incoming.account_id, incoming.thread_key],
-                |r| r.get(0),
-            )
-            .optional()?;
-
-        let was_new: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM messages WHERE id = ?1",
-            params![incoming.id],
-            |r| r.get(0),
-        )?;
-
-        let thread_id = match existing {
-            Some(id) => {
-                // An existing message changing labels (Gmail archive, trash,
-                // move in another client) should move its thread as well.
-                if was_new > 0 {
-                    tx.execute(
-                        "UPDATE threads SET folder_id = ?2 WHERE id = ?1",
-                        params![id, incoming.folder_id],
-                    )?;
-                }
-                id
-            }
-            None => {
-                let id = format!("th-{}", uuid::Uuid::new_v4());
-                tx.execute(
-                    "INSERT INTO threads(id, account_id, folder_id, thread_key, subject, snippet, \
-                     participants, labels, last_message_at, unread, starred, has_attachments, message_count) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '[]', ?8, ?9, 0, ?10, 1)",
-                    params![
-                        id,
-                        incoming.account_id,
-                        incoming.folder_id,
-                        incoming.thread_key,
-                        incoming.subject,
-                        snippet_of(&incoming.body_text),
-                        serde_json::to_string(&vec![incoming.from.clone()])?,
-                        incoming.date,
-                        incoming.unread as i64,
-                        incoming.has_attachments as i64,
-                    ],
-                )?;
-                id
-            }
-        };
-
-        tx.execute(
-            "INSERT INTO messages(id, thread_id, account_id, mailbox, uid, \
-             message_id_header, remote_id, from_name, from_email, to_addr, cc_addr, subject, \
-             body_text, body_html, date, unread, has_attachments) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
-             ON CONFLICT(id) DO UPDATE SET \
-             thread_id = excluded.thread_id, account_id = excluded.account_id, \
-             mailbox = excluded.mailbox, uid = excluded.uid, \
-             remote_id = excluded.remote_id, \
-             date = CASE WHEN excluded.date = 0 THEN messages.date ELSE excluded.date END, \
-             has_attachments = excluded.has_attachments",
-            params![
-                incoming.id,
-                thread_id,
-                incoming.account_id,
-                incoming.mailbox,
-                incoming.uid,
-                incoming.message_id_header,
-                incoming.remote_id,
-                incoming.from.name,
-                incoming.from.email,
-                serde_json::to_string(&incoming.to)?,
-                serde_json::to_string(&incoming.cc)?,
-                incoming.subject,
-                incoming.body_text,
-                incoming.body_html,
-                incoming.date,
-                incoming.unread as i64,
-                incoming.has_attachments as i64,
-            ],
-        )?;
-
-        if was_new == 0 {
-            record_message_people(&tx, incoming)?;
-
-            for attachment in &incoming.attachments {
-                tx.execute(
-                    "INSERT INTO attachments(id, message_id, filename, mime, size, data) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
-                        attachment.id,
-                        incoming.id,
-                        attachment.filename,
-                        attachment.mime,
-                        attachment.data.len() as i64,
-                        &attachment.data
-                    ],
-                )?;
-            }
-        }
-
-        tx.execute(
-            "UPDATE threads SET archived = 0 WHERE id = ?1 AND ?2 > last_message_at",
-            params![thread_id, incoming.date],
-        )?;
-
-        refresh_thread(&tx, &thread_id)?;
+        let (thread_id, is_new) = upsert_incoming_tx(&tx, incoming)?;
         tx.commit()?;
         drop(conn);
 
-        if was_new == 0 {
+        if is_new {
             let _ = self.apply_rules(incoming, &thread_id);
         }
         Ok(thread_id)
+    }
+
+    /// Saves a fetched IMAP batch in one transaction. Thread recomputation and
+    /// people counters still run per message, but the commit happens once.
+    pub fn upsert_incoming_batch(&self, messages: &[IncomingMessage]) -> Result<Vec<String>> {
+        if messages.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let mut ids = Vec::with_capacity(messages.len());
+        let mut fresh = Vec::new();
+        for (index, incoming) in messages.iter().enumerate() {
+            let (thread_id, is_new) = upsert_incoming_tx(&tx, incoming)?;
+            if is_new {
+                fresh.push(index);
+            }
+            ids.push(thread_id);
+        }
+        tx.commit()?;
+        drop(conn);
+
+        for index in fresh {
+            if let Some(incoming) = messages.get(index) {
+                let _ = self.apply_rules(incoming, &ids[index]);
+            }
+        }
+        Ok(ids)
     }
 
     /// Stores a sent copy locally. Replies join their thread; new messages
@@ -1444,6 +1366,44 @@ impl Store {
         Ok(())
     }
 
+    /// Applies a Gmail label change to an already stored message without
+    /// downloading its raw body again. Returns false when the message is not
+    /// local yet, so the caller can fall back to a full ingest.
+    pub fn update_remote_metadata(
+        &self,
+        account_id: &str,
+        remote_id: &str,
+        folder_id: &str,
+        mailbox: &str,
+        unread: bool,
+        starred: bool,
+    ) -> Result<bool> {
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let found: Option<(String, String)> = tx
+            .query_row(
+                "SELECT id, thread_id FROM messages \
+                 WHERE account_id = ?1 AND remote_id = ?2 LIMIT 1",
+                params![account_id, remote_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((message_id, thread_id)) = found else {
+            return Ok(false);
+        };
+        tx.execute(
+            "UPDATE messages SET mailbox = ?2, unread = ?3 WHERE id = ?1",
+            params![message_id, mailbox, unread as i64],
+        )?;
+        tx.execute(
+            "UPDATE threads SET folder_id = ?2, starred = ?3 WHERE id = ?1",
+            params![thread_id, folder_id, starred as i64],
+        )?;
+        refresh_thread(&tx, &thread_id)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Drops messages by provider id (Gmail), cleaning empty threads.
     pub fn delete_messages_by_remote(&self, account_id: &str, remote_ids: &[String]) -> Result<usize> {
         if remote_ids.is_empty() {
@@ -1853,6 +1813,119 @@ fn row_to_account(r: &Row<'_>) -> rusqlite::Result<Account> {
         smtp_security: r.get(11)?,
         last_sync_at: r.get(12)?,
     })
+}
+
+fn upsert_incoming_tx(
+    tx: &rusqlite::Transaction<'_>,
+    incoming: &IncomingMessage,
+) -> Result<(String, bool)> {
+    let existing: Option<String> = tx
+        .query_row(
+            "SELECT id FROM threads WHERE account_id = ?1 AND thread_key = ?2 AND thread_key <> ''",
+            params![incoming.account_id, incoming.thread_key],
+            |r| r.get(0),
+        )
+        .optional()?;
+
+    let was_new: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM messages WHERE id = ?1",
+        params![incoming.id],
+        |r| r.get(0),
+    )?;
+
+    let thread_id = match existing {
+        Some(id) => {
+            // An existing message changing labels (Gmail archive, trash,
+            // move in another client) should move its thread as well.
+            if was_new > 0 {
+                tx.execute(
+                    "UPDATE threads SET folder_id = ?2 WHERE id = ?1",
+                    params![id, incoming.folder_id],
+                )?;
+            }
+            id
+        }
+        None => {
+            let id = format!("th-{}", uuid::Uuid::new_v4());
+            tx.execute(
+                "INSERT INTO threads(id, account_id, folder_id, thread_key, subject, snippet, \
+                 participants, labels, last_message_at, unread, starred, has_attachments, message_count) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '[]', ?8, ?9, 0, ?10, 1)",
+                params![
+                    id,
+                    incoming.account_id,
+                    incoming.folder_id,
+                    incoming.thread_key,
+                    incoming.subject,
+                    snippet_of(&incoming.body_text),
+                    serde_json::to_string(&vec![incoming.from.clone()])?,
+                    incoming.date,
+                    incoming.unread as i64,
+                    incoming.has_attachments as i64,
+                ],
+            )?;
+            id
+        }
+    };
+
+    tx.execute(
+        "INSERT INTO messages(id, thread_id, account_id, mailbox, uid, \
+         message_id_header, remote_id, from_name, from_email, to_addr, cc_addr, subject, \
+         body_text, body_html, date, unread, has_attachments) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+         ON CONFLICT(id) DO UPDATE SET \
+         thread_id = excluded.thread_id, account_id = excluded.account_id, \
+         mailbox = excluded.mailbox, uid = excluded.uid, \
+         remote_id = excluded.remote_id, \
+         date = CASE WHEN excluded.date = 0 THEN messages.date ELSE excluded.date END, \
+         has_attachments = excluded.has_attachments",
+        params![
+            incoming.id,
+            thread_id,
+            incoming.account_id,
+            incoming.mailbox,
+            incoming.uid,
+            incoming.message_id_header,
+            incoming.remote_id,
+            incoming.from.name,
+            incoming.from.email,
+            serde_json::to_string(&incoming.to)?,
+            serde_json::to_string(&incoming.cc)?,
+            incoming.subject,
+            incoming.body_text,
+            incoming.body_html,
+            incoming.date,
+            incoming.unread as i64,
+            incoming.has_attachments as i64,
+        ],
+    )?;
+
+    if was_new == 0 {
+        record_message_people(tx, incoming)?;
+
+        for attachment in &incoming.attachments {
+            tx.execute(
+                "INSERT INTO attachments(id, message_id, filename, mime, size, data) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    attachment.id,
+                    incoming.id,
+                    attachment.filename,
+                    attachment.mime,
+                    attachment.data.len() as i64,
+                    &attachment.data
+                ],
+            )?;
+        }
+    }
+
+    tx.execute(
+        "UPDATE threads SET archived = 0 WHERE id = ?1 AND ?2 > last_message_at",
+        params![thread_id, incoming.date],
+    )?;
+
+    refresh_thread(tx, &thread_id)?;
+    Ok((thread_id, was_new == 0))
 }
 
 fn refresh_thread(tx: &Connection, thread_id: &str) -> Result<()> {

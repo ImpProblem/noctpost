@@ -552,6 +552,7 @@ async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>, String>
     let store = state.store.clone();
     let accounts = store.accounts_for_sync().map_err(err)?;
     let mut reports = Vec::with_capacity(accounts.len());
+    let mut jobs = Vec::new();
 
     for account in accounts {
         let account_id = account.id.clone();
@@ -566,17 +567,21 @@ async fn sync_all(state: State<'_, AppState>) -> Result<Vec<SyncReport>, String>
         };
 
         let worker_store = store.clone();
-        let result = tauri::async_runtime::spawn_blocking(move || {
+        // Start all jobs immediately; the IMAP gate limits real concurrency to
+        // three, so a slow server no longer holds up the whole refresh.
+        let handle = tauri::async_runtime::spawn_blocking(move || {
             if account.provider == "gmail" {
                 gmail::sync_account(&worker_store, &account)
             } else {
-                let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                let _gate = acquire_imap_gate();
                 noct_core::mail::sync_account(&worker_store, &account, &password)
             }
-        })
-        .await;
+        });
+        jobs.push((account_id, email, handle));
+    }
 
-        match result {
+    for (account_id, email, handle) in jobs {
+        match handle.await {
             Ok(Ok(report)) => reports.push(report),
             Ok(Err(error)) => reports.push(SyncReport::failed(&account_id, &email, error)),
             Err(error) => reports.push(SyncReport::failed(&account_id, &email, error)),
@@ -602,7 +607,7 @@ async fn sync_account(
         if account.provider == "gmail" {
             gmail::sync_account(&store, &account)
         } else {
-            let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+            let _gate = acquire_imap_gate();
             noct_core::mail::sync_account(&store, &account, &password)
         }
     })
@@ -917,7 +922,7 @@ async fn save_draft(
     }
     let password = password_for(&account.email)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+        let _gate = acquire_imap_gate();
         noct_core::mail::save_imap_draft(&account, &password, &input, &draft_id)?;
         noct_core::mail::sync_drafts(&store, &account, &password)
     })
@@ -949,7 +954,7 @@ async fn delete_draft(
     }
     let password = password_for(&account.email)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+        let _gate = acquire_imap_gate();
         noct_core::mail::delete_imap_draft(&account, &password, &draft_id)?;
         noct_core::mail::sync_drafts(&store, &account, &password)
     })
@@ -1126,11 +1131,44 @@ async fn queue_outgoing(draft: serde_json::Value) -> Result<serde_json::Value, S
 
 /// One detached thread per account: IDLE on INBOX, and whenever the server
 /// reports a change we pull the mailbox and tell the UI to refresh.
-/// IMAP syncs share one gate: a manual refresh and several wakeups at once
+/// IMAP syncs share a small pool: a manual refresh and several wakeups at once
 /// would otherwise open a burst of TLS sessions and hammer SQLite together.
-fn imap_sync_gate() -> &'static Mutex<()> {
-    static GATE: OnceLock<Mutex<()>> = OnceLock::new();
-    GATE.get_or_init(|| Mutex::new(()))
+/// Three slots keep startup responsive without flooding the servers.
+struct SyncGate {
+    active: Mutex<usize>,
+    changed: std::sync::Condvar,
+}
+
+struct SyncSlot;
+
+impl Drop for SyncSlot {
+    fn drop(&mut self) {
+        if let Some(gate) = SYNC_GATE.get() {
+            if let Ok(mut active) = gate.active.lock() {
+                *active = active.saturating_sub(1);
+                gate.changed.notify_one();
+            }
+        }
+    }
+}
+
+static SYNC_GATE: OnceLock<SyncGate> = OnceLock::new();
+
+fn acquire_imap_gate() -> SyncSlot {
+    const LIMIT: usize = 3;
+    let gate = SYNC_GATE.get_or_init(|| SyncGate {
+        active: Mutex::new(0),
+        changed: std::sync::Condvar::new(),
+    });
+    let mut active = gate.active.lock().unwrap_or_else(|e| e.into_inner());
+    while *active >= LIMIT {
+        active = gate
+            .changed
+            .wait(active)
+            .unwrap_or_else(|e| e.into_inner());
+    }
+    *active += 1;
+    SyncSlot
 }
 
 fn now_ms() -> i64 {
@@ -1214,7 +1252,7 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
             if stale {
                 let before = store.account_stamp(&account.id).unwrap_or(0);
                 let synced = {
-                    let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                    let _gate = acquire_imap_gate();
                     noct_core::mail::sync_account(&store, &account, &password)
                 };
                 if synced.is_ok() {
@@ -1236,7 +1274,7 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
                 Ok(true) => {
                     let before = store.account_stamp(&account.id).unwrap_or(0);
                     let synced = {
-                        let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                        let _gate = acquire_imap_gate();
                         noct_core::mail::sync_inbox(&store, &account, &password)
                     };
                     if synced.is_ok() {
@@ -1251,7 +1289,7 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
                     if interval > 0 {
                         let before = store.account_stamp(&account.id).unwrap_or(0);
                         let synced = {
-                            let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                            let _gate = acquire_imap_gate();
                             noct_core::mail::sync_inbox(&store, &account, &password)
                         };
                         if synced.is_ok() {
@@ -1301,7 +1339,7 @@ fn spawn_periodic_sync(handle: tauri::AppHandle, store: Arc<Store>) {
             };
             let before = store.account_stamp(&account.id).unwrap_or(0);
             let synced = {
-                let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                let _gate = acquire_imap_gate();
                 noct_core::mail::sync_inbox(&store, &account, &password)
             };
             if synced.is_ok() {
