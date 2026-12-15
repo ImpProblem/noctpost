@@ -2633,6 +2633,51 @@ body.resizing iframe {
   color: var(--text);
 }
 
+.provider-chosen {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.provider-chosen-logo {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.provider-chosen-logo svg {
+  width: 26px;
+  height: 26px;
+}
+
+.provider-chosen-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.provider-chosen-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.provider-chosen .chip {
+  flex: none;
+}
+
+.dialog-back {
+  margin-right: auto;
+}
+
 .field {
   display: flex;
   flex-direction: column;

@@ -162,6 +162,7 @@ export function AddAccountDialog() {
   const pushToast = useMail((s) => s.pushToast);
 
   const [form, setForm] = useState(EMPTY);
+  const [step, setStep] = useState<"provider" | "form">("provider");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const emailRef = useRef<HTMLInputElement>(null);
@@ -169,18 +170,23 @@ export function AddAccountDialog() {
   useEffect(() => {
     if (!open) return;
     setForm(EMPTY);
+    setStep("provider");
     setError("");
     setBusy(false);
-    const id = window.setTimeout(() => emailRef.current?.focus(), 30);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      window.clearTimeout(id);
       window.removeEventListener("keydown", onKey);
     };
   }, [open, setOpen]);
+
+  useEffect(() => {
+    if (!open || step !== "form") return;
+    const id = window.setTimeout(() => emailRef.current?.focus(), 30);
+    return () => window.clearTimeout(id);
+  }, [open, step]);
 
   if (!open) return null;
 
@@ -201,11 +207,12 @@ export function AddAccountDialog() {
             smtpPort: preset.smtpPort,
           }),
     }));
+    setStep("form");
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || step !== "form") return;
     const email = form.email.trim();
     // Google shows app passwords with spaces ("abcd efgh ijkl mnop");
     // IMAP expects the 16 letters without them.
@@ -252,39 +259,48 @@ export function AddAccountDialog() {
           <div>
             <div className="dialog-title">Добавить аккаунт</div>
             <div className="dialog-sub">
-              IMAP и SMTP. Пароль хранится в системном Keychain, не в базе.
+              {step === "provider"
+                ? "Выберите почтовый сервис — серверы и порты подставим сами."
+                : "IMAP и SMTP. Пароль хранится в системном Keychain, не в базе."}
             </div>
           </div>
         </div>
 
         <div className="dialog-body">
-          <div className="provider-field">
-            <span className="provider-label">Сервис</span>
+          {step === "provider" ? (
             <div className="provider-grid" role="radiogroup" aria-label="Сервис">
-              {PROVIDER_ORDER.map((provider) => {
-                const active = form.provider === provider;
-                return (
-                  <button
-                    key={provider}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={`provider-tile${active ? " active" : ""}`}
-                    onClick={() => chooseProvider(provider)}
-                  >
-                    <span className="provider-logo">
-                      <ProviderLogo provider={provider} />
-                    </span>
-                    <span className="provider-name">{PROVIDER_SHORT[provider]}</span>
-                  </button>
-                );
-              })}
+              {PROVIDER_ORDER.map((provider) => (
+                <button
+                  key={provider}
+                  type="button"
+                  role="radio"
+                  aria-checked={false}
+                  className="provider-tile"
+                  onClick={() => chooseProvider(provider)}
+                >
+                  <span className="provider-logo">
+                    <ProviderLogo provider={provider} />
+                  </span>
+                  <span className="provider-name">{PROVIDER_SHORT[provider]}</span>
+                </button>
+              ))}
             </div>
-          </div>
-
-          <div className="dialog-note">
-            <Icon name="bolt" size={12} />
-            {PRESETS[form.provider].hint}
+          ) : (
+            <>
+          <div className="provider-chosen">
+            <span className="provider-chosen-logo">
+              <ProviderLogo provider={form.provider} />
+            </span>
+            <div className="provider-chosen-text">
+              <div className="provider-chosen-name">{PROVIDER_SHORT[form.provider]}</div>
+              <div className="dialog-note">
+                <Icon name="bolt" size={12} />
+                {PRESETS[form.provider].hint}
+              </div>
+            </div>
+            <button type="button" className="chip" onClick={() => setStep("provider")}>
+              Сменить
+            </button>
           </div>
 
           {form.provider === "gmail" && (
@@ -427,15 +443,32 @@ export function AddAccountDialog() {
               </button>
             </details>
           )}
+            </>
+          )}
         </div>
 
         <div className="dialog-actions">
+          {step === "form" && (
+            <button
+              type="button"
+              className="btn dialog-back"
+              disabled={busy}
+              onClick={() => {
+                setError("");
+                setStep("provider");
+              }}
+            >
+              Назад
+            </button>
+          )}
           <button type="button" className="btn" onClick={() => setOpen(false)}>
             Отмена
           </button>
-          <button type="submit" className="btn primary" disabled={busy}>
-            {busy ? "Проверяем IMAP…" : "Добавить"}
-          </button>
+          {step === "form" && (
+            <button type="submit" className="btn primary" disabled={busy}>
+              {busy ? "Проверяем IMAP…" : "Добавить"}
+            </button>
+          )}
         </div>
       </form>
     </div>
