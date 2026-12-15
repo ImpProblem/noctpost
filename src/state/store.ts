@@ -49,7 +49,14 @@ export interface Toast {
   action?: () => void;
 }
 
-export type BulkAction = "read" | "unread" | "star" | "archive" | "trash";
+export type BulkAction = "read" | "unread" | "star" | "archive" | "inbox" | "trash";
+
+/** A thread is archived by its local flag or by living in a provider archive folder. */
+export function threadArchived(
+  thread: Pick<ThreadSummary, "archived" | "folderKind"> | null | undefined,
+): boolean {
+  return Boolean(thread && (thread.archived || thread.folderKind === "archive"));
+}
 
 export interface ContextMenuItem {
   label?: string;
@@ -201,6 +208,7 @@ interface MailState {
   undoLast: () => Promise<void>;
   toggleStar: (id: string) => Promise<void>;
   archive: (id: string) => Promise<void>;
+  unarchive: (id: string) => Promise<void>;
   loadMessageBodies: (ids: string[]) => void;
   unsubscribeFrom: (message: Message) => Promise<void>;
   step: (delta: number) => void;
@@ -1727,11 +1735,11 @@ export const useMail = create<MailState>((set, get) => {
       const count = ids.length;
       const threads = get().threads;
       const flagSnapshot: Record<string, { archived: boolean; trashed: boolean }> = {};
-      if (action === "archive" || action === "trash") {
+      if (action === "archive" || action === "inbox" || action === "trash") {
         for (const id of ids) {
           const thread = threads.find((item) => item.id === id);
           flagSnapshot[id] = {
-            archived: thread?.archived ?? false,
+            archived: threadArchived(thread),
             trashed: thread?.trashed ?? false,
           };
         }
@@ -1762,13 +1770,16 @@ export const useMail = create<MailState>((set, get) => {
           throw error;
         }
         undo = pushUndo("archive", ids, {}, flagSnapshot);
+      } else if (action === "inbox") {
+        await api.moveThreads(ids, "inbox");
+        undo = pushUndo("archive", ids, {}, flagSnapshot);
       } else if (action === "trash") {
         await api.moveThreads(ids, "trash");
         undo = pushUndo("trash", ids, {}, flagSnapshot);
       }
 
       const active = get().selectedId;
-      const removesTabs = action === "archive" || action === "trash";
+      const removesTabs = action === "archive" || action === "inbox" || action === "trash";
       let remainingTabs = get().openTabs;
       let titles = get().tabTitles;
       if (removesTabs) {
@@ -1801,6 +1812,7 @@ export const useMail = create<MailState>((set, get) => {
         unread: "непрочитано",
         star: "в избранном",
         archive: "в архиве",
+        inbox: "возвращено в инбокс",
         trash: "в корзине",
       };
       pushUndoToast(`${count} ${lettersWord(count)} ${labels[action]}`, undo);
@@ -1876,7 +1888,7 @@ export const useMail = create<MailState>((set, get) => {
       const neighbour = threads[index + 1] ?? threads[index - 1] ?? null;
       const current = threads.find((t) => t.id === id);
       const flags = {
-        [id]: { archived: current?.archived ?? false, trashed: current?.trashed ?? false },
+        [id]: { archived: threadArchived(current), trashed: current?.trashed ?? false },
       };
       set({ archivingIds: [id] });
       await new Promise((resolve) => window.setTimeout(resolve, archiveDelay()));
@@ -1897,6 +1909,27 @@ export const useMail = create<MailState>((set, get) => {
       }
       const undo = pushUndo("archive", [id], {}, flags);
       pushUndoToast("В архиве", undo);
+    },
+
+    unarchive: async (id) => {
+      const threads = get().threads;
+      const index = threads.findIndex((t) => t.id === id);
+      const neighbour = threads[index + 1] ?? threads[index - 1] ?? null;
+      const current = threads.find((t) => t.id === id);
+      const flags = {
+        [id]: { archived: threadArchived(current), trashed: current?.trashed ?? false },
+      };
+      await api.moveThread(id, "inbox");
+      set({ selection: [], selectionAnchor: null });
+      await get().reload();
+      if (get().openTabs.includes(id)) {
+        await get().closeTab(id);
+        if (!get().selectedId) await get().select(neighbour?.id ?? null);
+      } else if (get().selectedId === id) {
+        await get().select(neighbour?.id ?? null);
+      }
+      const undo = pushUndo("archive", [id], {}, flags);
+      pushUndoToast("Возвращено в инбокс", undo);
     },
 
     loadMessageBodies: (ids) => {

@@ -1,6 +1,6 @@
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api, isTauri } from "../lib/api";
-import { useMail } from "../state/store";
+import { threadArchived, useMail } from "../state/store";
 import type { Attachment } from "../types";
 import {
   avatarColor,
@@ -20,6 +20,7 @@ export function Reader() {
   const accounts = useMail((s) => s.accounts);
   const pushToast = useMail((s) => s.pushToast);
   const archive = useMail((s) => s.archive);
+  const unarchive = useMail((s) => s.unarchive);
   const toggleStar = useMail((s) => s.toggleStar);
   const step = useMail((s) => s.step);
   const openSnooze = useMail((s) => s.openSnooze);
@@ -54,6 +55,7 @@ export function Reader() {
   }
 
   const { thread, messages } = detail;
+  const archived = threadArchived(thread);
   const account = accounts.find((a) => a.id === thread.accountId);
   const people = messages.flatMap((m) => [
     m.from,
@@ -124,10 +126,10 @@ export function Reader() {
         </button>
         <button
           className="action icon-only has-key"
-          data-tip="В архив (E)"
-          onClick={() => void archive(thread.id)}
+          data-tip={archived ? "Вернуть в инбокс (E)" : "В архив (E)"}
+          onClick={() => void (archived ? unarchive(thread.id) : archive(thread.id))}
         >
-          <Icon name="archive" size={15} />
+          <Icon name={archived ? "inbox" : "archive"} size={15} />
           <kbd className="action-key">E</kbd>
         </button>
         <button
@@ -242,7 +244,19 @@ export function Reader() {
                     hint: "S",
                     run: () => void toggleStar(thread.id),
                   },
-                  { label: "В архив", icon: "archive", hint: "E", run: () => void archive(thread.id) },
+                  archived
+                    ? {
+                        label: "Вернуть в инбокс",
+                        icon: "inbox",
+                        hint: "E",
+                        run: () => void unarchive(thread.id),
+                      }
+                    : {
+                        label: "В архив",
+                        icon: "archive",
+                        hint: "E",
+                        run: () => void archive(thread.id),
+                      },
                   { label: "В корзину", icon: "trash", danger: true, run: () => void trash(thread.id) },
                 ]);
               }}

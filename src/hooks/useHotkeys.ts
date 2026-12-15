@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useMail } from "../state/store";
+import { threadArchived, useMail } from "../state/store";
 
 /**
  * Global keyboard layer. Letter shortcuts are matched by physical key
@@ -105,10 +105,18 @@ export function useHotkeys() {
         case "KeyE":
           if (state.selection.length > 0) {
             event.preventDefault();
-            void state.bulk("archive");
+            const allArchived = state.selection.every((id) => {
+              const thread = state.threads.find((item) => item.id === id);
+              return thread ? threadArchived(thread) : false;
+            });
+            void state.bulk(allArchived ? "inbox" : "archive");
           } else if (state.selectedId) {
             event.preventDefault();
-            void state.archive(state.selectedId);
+            const thread =
+              state.threads.find((item) => item.id === state.selectedId) ??
+              (state.detail?.thread.id === state.selectedId ? state.detail.thread : null);
+            if (thread && threadArchived(thread)) void state.unarchive(state.selectedId);
+            else void state.archive(state.selectedId);
           }
           break;
         case "KeyS":

@@ -1438,12 +1438,20 @@ impl Store {
     }
 
     /// Clears archive/trash flags, returning threads to the inbox view.
+    /// Threads that came from a provider archive/trash folder are moved back
+    /// to the account inbox, otherwise the folder filter would keep them out.
     pub fn restore_threads(&self, thread_ids: &[String]) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         for id in thread_ids {
             tx.execute(
-                "UPDATE threads SET archived = 0, trashed = 0 WHERE id = ?1",
+                "UPDATE threads SET archived = 0, trashed = 0, \
+                 folder_id = CASE \
+                   WHEN (SELECT f.kind FROM folders f WHERE f.id = threads.folder_id) IN ('archive', 'trash') \
+                   THEN COALESCE((SELECT f2.id FROM folders f2 \
+                                  WHERE f2.account_id = threads.account_id AND f2.kind = 'inbox' LIMIT 1), threads.folder_id) \
+                   ELSE folder_id END \
+                 WHERE id = ?1",
                 params![id],
             )?;
         }
@@ -1454,10 +1462,23 @@ impl Store {
     /// Restore the exact local flags an undo needs (archived stays archived).
     pub fn set_thread_flags(&self, thread_id: &str, archived: bool, trashed: bool) -> Result<()> {
         let conn = self.lock();
-        conn.execute(
-            "UPDATE threads SET archived = ?2, trashed = ?3 WHERE id = ?1",
-            params![thread_id, archived as i64, trashed as i64],
-        )?;
+        if !archived && !trashed {
+            conn.execute(
+                "UPDATE threads SET archived = 0, trashed = 0, \
+                 folder_id = CASE \
+                   WHEN (SELECT f.kind FROM folders f WHERE f.id = threads.folder_id) IN ('archive', 'trash') \
+                   THEN COALESCE((SELECT f2.id FROM folders f2 \
+                                  WHERE f2.account_id = threads.account_id AND f2.kind = 'inbox' LIMIT 1), threads.folder_id) \
+                   ELSE folder_id END \
+                 WHERE id = ?1",
+                params![thread_id],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE threads SET archived = ?2, trashed = ?3 WHERE id = ?1",
+                params![thread_id, archived as i64, trashed as i64],
+            )?;
+        }
         Ok(())
     }
 
@@ -1495,13 +1516,28 @@ impl Store {
         let Some((message_id, thread_id)) = found else {
             return Ok(false);
         };
+        let folder_kind: String = tx
+            .query_row(
+                "SELECT kind FROM folders WHERE id = ?1",
+                params![folder_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or_default();
         tx.execute(
             "UPDATE messages SET mailbox = ?2, unread = ?3 WHERE id = ?1",
             params![message_id, mailbox, unread as i64],
         )?;
+        // The folder is the authoritative Gmail label state: keep the local
+        // archive flag in step so archive/inbox views agree with the labels.
         tx.execute(
-            "UPDATE threads SET folder_id = ?2, starred = ?3 WHERE id = ?1",
-            params![thread_id, folder_id, starred as i64],
+            "UPDATE threads SET folder_id = ?2, starred = ?3, archived = ?4 WHERE id = ?1",
+            params![
+                thread_id,
+                folder_id,
+                starred as i64,
+                (folder_kind == "archive") as i64
+            ],
         )?;
         refresh_thread(&tx, &thread_id)?;
         tx.commit()?;
@@ -1777,7 +1813,13 @@ impl Store {
                 }
                 "inbox" => {
                     tx.execute(
-                        "UPDATE threads SET archived = 0, trashed = 0 WHERE id = ?1",
+                        "UPDATE threads SET archived = 0, trashed = 0, \
+                         folder_id = CASE \
+                           WHEN (SELECT f.kind FROM folders f WHERE f.id = threads.folder_id) = 'archive' \
+                           THEN COALESCE((SELECT f2.id FROM folders f2 \
+                                          WHERE f2.account_id = threads.account_id AND f2.kind = 'inbox' LIMIT 1), threads.folder_id) \
+                           ELSE folder_id END \
+                         WHERE id = ?1",
                         params![id],
                     )?;
                 }
@@ -1939,15 +1981,38 @@ fn upsert_incoming_tx(
         |r| r.get(0),
     )?;
 
+    let incoming_kind: String = tx
+        .query_row(
+            "SELECT kind FROM folders WHERE id = ?1",
+            params![incoming.folder_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or_default();
+    let incoming_archive = incoming_kind == "archive";
+
     let thread_id = match existing {
         Some(id) => {
             // An existing message changing labels (Gmail archive, trash,
             // move in another client) should move its thread as well.
             if was_new > 0 {
+                let prev_kind: Option<String> = tx
+                    .query_row(
+                        "SELECT f.kind FROM threads t JOIN folders f ON f.id = t.folder_id \
+                         WHERE t.id = ?1",
+                        params![id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
                 tx.execute(
                     "UPDATE threads SET folder_id = ?2 WHERE id = ?1",
                     params![id, incoming.folder_id],
                 )?;
+                if incoming_archive {
+                    tx.execute("UPDATE threads SET archived = 1 WHERE id = ?1", params![id])?;
+                } else if prev_kind.as_deref() == Some("archive") {
+                    tx.execute("UPDATE threads SET archived = 0 WHERE id = ?1", params![id])?;
+                }
             }
             id
         }
@@ -1955,8 +2020,8 @@ fn upsert_incoming_tx(
             let id = format!("th-{}", uuid::Uuid::new_v4());
             tx.execute(
                 "INSERT INTO threads(id, account_id, folder_id, thread_key, subject, snippet, \
-                 participants, labels, last_message_at, unread, starred, has_attachments, message_count) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '[]', ?8, ?9, 0, ?10, 1)",
+                 participants, labels, last_message_at, unread, starred, has_attachments, archived, message_count) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, '[]', ?8, ?9, 0, ?10, ?11, 1)",
                 params![
                     id,
                     incoming.account_id,
@@ -1968,6 +2033,7 @@ fn upsert_incoming_tx(
                     incoming.date,
                     incoming.unread as i64,
                     incoming.has_attachments as i64,
+                    incoming_archive as i64,
                 ],
             )?;
             id
@@ -2030,10 +2096,16 @@ fn upsert_incoming_tx(
         }
     }
 
-    tx.execute(
-        "UPDATE threads SET archived = 0 WHERE id = ?1 AND ?2 > last_message_at",
-        params![thread_id, incoming.date],
-    )?;
+    if was_new == 0 && incoming_kind == "inbox" {
+        // New mail in the conversation brings it back to the inbox: clear the
+        // archive flag and repair the folder when a Gmail label-only pass had
+        // left the thread in the synthetic ARCHIVE folder.
+        tx.execute(
+            "UPDATE threads SET folder_id = ?2, archived = 0 \
+             WHERE id = ?1 AND ?3 >= last_message_at",
+            params![thread_id, incoming.folder_id, incoming.date],
+        )?;
+    }
 
     refresh_thread(tx, &thread_id)?;
     Ok((thread_id, was_new == 0))
@@ -2429,6 +2501,8 @@ mod tests {
                     message_id_header: None,
                     remote_id: None,
                     attachments: vec![],
+                    list_unsubscribe: None,
+                    list_unsubscribe_post: None,
                 })
                 .unwrap();
         }
@@ -2454,6 +2528,7 @@ mod tests {
             body: "Текст письма".to_string(),
             thread_id: None,
             attachments: vec![],
+                    
         };
         let thread_id = store
             .record_outgoing(&account, &input, 1_700_000_000_000)
@@ -2501,6 +2576,8 @@ mod tests {
                     message_id_header: None,
                     remote_id: None,
                     attachments: vec![],
+                    list_unsubscribe: None,
+                    list_unsubscribe_post: None,
                 })
                 .unwrap();
         }
@@ -2536,6 +2613,8 @@ mod tests {
                 message_id_header: None,
                 remote_id: None,
                 attachments: vec![],
+                    list_unsubscribe: None,
+                    list_unsubscribe_post: None,
             })
             .unwrap();
 
@@ -2587,6 +2666,8 @@ mod tests {
                 message_id_header: None,
                 remote_id: None,
                 attachments: vec![],
+                    list_unsubscribe: None,
+                    list_unsubscribe_post: None,
             })
             .unwrap();
 
@@ -2657,6 +2738,8 @@ mod tests {
                 message_id_header: None,
                 remote_id: None,
                 attachments: vec![],
+                    list_unsubscribe: None,
+                    list_unsubscribe_post: None,
             })
             .unwrap();
 
@@ -2695,6 +2778,8 @@ mod tests {
                 message_id_header: None,
                 remote_id: None,
                 attachments: vec![],
+                    list_unsubscribe: None,
+                    list_unsubscribe_post: None,
             })
             .unwrap();
 
@@ -2750,11 +2835,194 @@ mod tests {
             message_id_header: None,
             remote_id: None,
             attachments: vec![],
+                    list_unsubscribe: None,
+                    list_unsubscribe_post: None,
         };
         store.upsert_incoming(&build()).unwrap();
         store.upsert_incoming(&build()).unwrap();
         let threads = store.list_threads(&ThreadFilter::inbox()).unwrap();
         assert_eq!(threads.len(), 1);
         assert_eq!(threads[0].message_count, 1);
+    }
+
+    #[test]
+    fn unarchive_from_provider_archive_folder_returns_to_inbox() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let inbox = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        let archive = store
+            .upsert_folder(&account.id, "ARCHIVE", FolderKind::Archive, 1)
+            .unwrap();
+        let thread_id = store
+            .upsert_incoming(&IncomingMessage {
+                id: format!("{}:gmail:old", account.id),
+                account_id: account.id.clone(),
+                folder_id: archive,
+                mailbox: "GMAIL".to_string(),
+                uid: 0,
+                thread_key: "gmail-thread-1".to_string(),
+                subject: "Старое письмо".to_string(),
+                from: Person::new("Анна", "anna@example.com"),
+                to: vec![],
+                cc: vec![],
+                body_text: "Текст".to_string(),
+                body_html: None,
+                date: 1_700_000_000_000,
+                unread: false,
+                has_attachments: false,
+                message_id_header: None,
+                remote_id: Some("old".to_string()),
+                attachments: vec![],
+                list_unsubscribe: None,
+                list_unsubscribe_post: None,
+            })
+            .unwrap();
+        let archive_view = ThreadFilter {
+            view: "archive".to_string(),
+            ..ThreadFilter::inbox()
+        };
+        assert!(store.list_threads(&ThreadFilter::inbox()).unwrap().is_empty());
+        let archived = store.list_threads(&archive_view).unwrap();
+        assert_eq!(archived.len(), 1);
+        assert!(archived[0].archived);
+
+        store.move_threads(&[thread_id.clone()], "inbox").unwrap();
+        let inbox_items = store.list_threads(&ThreadFilter::inbox()).unwrap();
+        assert_eq!(inbox_items.len(), 1);
+        assert_eq!(inbox_items[0].folder_id, inbox);
+        assert!(!inbox_items[0].archived);
+        assert!(store.list_threads(&archive_view).unwrap().is_empty());
+    }
+
+    #[test]
+    fn new_inbox_message_revives_archived_thread() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let inbox = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        let archive = store
+            .upsert_folder(&account.id, "ARCHIVE", FolderKind::Archive, 1)
+            .unwrap();
+        let base = |id: String, uid: i64, folder: String, date: i64| IncomingMessage {
+            id,
+            account_id: account.id.clone(),
+            folder_id: folder,
+            mailbox: "INBOX".to_string(),
+            uid,
+            thread_key: "thread-revive".to_string(),
+            subject: "Диалог".to_string(),
+            from: Person::new("Анна", "anna@example.com"),
+            to: vec![],
+            cc: vec![],
+            body_text: "Текст".to_string(),
+            body_html: None,
+            date,
+            unread: true,
+            has_attachments: false,
+            message_id_header: None,
+            remote_id: None,
+            attachments: vec![],
+            list_unsubscribe: None,
+            list_unsubscribe_post: None,
+        };
+        let thread_id = store
+            .upsert_incoming(&base(
+                format!("{}:INBOX:1", account.id),
+                1,
+                inbox.clone(),
+                1_700_000_000_000,
+            ))
+            .unwrap();
+        store.move_threads(&[thread_id.clone()], "archive").unwrap();
+        // Simulate a provider label pass that put the thread in ARCHIVE.
+        store
+            .upsert_folder(&account.id, "ARCHIVE", FolderKind::Archive, 1)
+            .unwrap();
+        let conn = store.lock();
+        conn.execute(
+            "UPDATE threads SET folder_id = ?2, archived = 0 WHERE id = ?1",
+            params![thread_id, archive],
+        )
+        .unwrap();
+        drop(conn);
+        let archive_view = ThreadFilter {
+            view: "archive".to_string(),
+            ..ThreadFilter::inbox()
+        };
+        assert_eq!(store.list_threads(&archive_view).unwrap().len(), 1);
+
+        store
+            .upsert_incoming(&base(
+                format!("{}:INBOX:2", account.id),
+                2,
+                inbox.clone(),
+                1_700_000_100_000,
+            ))
+            .unwrap();
+        let inbox_items = store.list_threads(&ThreadFilter::inbox()).unwrap();
+        assert_eq!(inbox_items.len(), 1);
+        assert_eq!(inbox_items[0].folder_id, inbox);
+        assert!(!inbox_items[0].archived);
+        assert!(store.list_threads(&archive_view).unwrap().is_empty());
+    }
+
+    #[test]
+    fn gmail_label_refresh_updates_folder_and_archive_flag() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let inbox = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        let archive = store
+            .upsert_folder(&account.id, "ARCHIVE", FolderKind::Archive, 1)
+            .unwrap();
+        let thread_id = store
+            .upsert_incoming(&IncomingMessage {
+                id: format!("{}:gmail:g1", account.id),
+                account_id: account.id.clone(),
+                folder_id: inbox.clone(),
+                mailbox: "GMAIL".to_string(),
+                uid: 0,
+                thread_key: "gmail-thread-label".to_string(),
+                subject: "Метки".to_string(),
+                from: Person::new("Анна", "anna@example.com"),
+                to: vec![],
+                cc: vec![],
+                body_text: "Текст".to_string(),
+                body_html: None,
+                date: 1_700_000_000_000,
+                unread: false,
+                has_attachments: false,
+                message_id_header: None,
+                remote_id: Some("g1".to_string()),
+                attachments: vec![],
+                list_unsubscribe: None,
+                list_unsubscribe_post: None,
+            })
+            .unwrap();
+        let archive_view = ThreadFilter {
+            view: "archive".to_string(),
+            ..ThreadFilter::inbox()
+        };
+
+        assert!(store
+            .update_remote_metadata(&account.id, "g1", &archive, "ARCHIVE", false, false)
+            .unwrap());
+        let archived = store.list_threads(&archive_view).unwrap();
+        assert_eq!(archived.len(), 1);
+        assert_eq!(archived[0].id, thread_id);
+        assert!(archived[0].archived);
+        assert!(store.list_threads(&ThreadFilter::inbox()).unwrap().is_empty());
+
+        assert!(store
+            .update_remote_metadata(&account.id, "g1", &inbox, "INBOX", false, false)
+            .unwrap());
+        let inbox_items = store.list_threads(&ThreadFilter::inbox()).unwrap();
+        assert_eq!(inbox_items.len(), 1);
+        assert!(!inbox_items[0].archived);
+        assert!(store.list_threads(&archive_view).unwrap().is_empty());
     }
 }

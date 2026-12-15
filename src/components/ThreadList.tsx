@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useMail } from "../state/store";
+import { threadArchived, useMail } from "../state/store";
 import { avatarColor, displayName, formatListDate, initials } from "../lib/format";
 import { useWheelSwipe } from "../lib/useWheelSwipe";
 import type { Account, ThreadSummary } from "../types";
@@ -56,6 +56,8 @@ const ThreadRow = memo(function ThreadRow({
   const toggleStar = useMail((s) => s.toggleStar);
   const toggleRead = useMail((s) => s.toggleRead);
   const archive = useMail((s) => s.archive);
+  const unarchive = useMail((s) => s.unarchive);
+  const threads = useMail((s) => s.threads);
   const trash = useMail((s) => s.trash);
   const openSnooze = useMail((s) => s.openSnooze);
   const openComposer = useMail((s) => s.openComposer);
@@ -73,6 +75,13 @@ const ThreadRow = memo(function ThreadRow({
   const active = selectedId === thread.id;
   const inSelection = selection.includes(thread.id);
   const selected = inSelection;
+  const archived = threadArchived(thread);
+  const allSelectedArchived =
+    selection.length > 0 &&
+    selection.every((id) => {
+      const item = threads.find((candidate) => candidate.id === id);
+      return item ? threadArchived(item) : false;
+    });
 
   const openMenu = (event: React.MouseEvent) => {
     event.preventDefault();
@@ -85,7 +94,9 @@ const ThreadRow = memo(function ThreadRow({
           { separator: true },
           { label: "В избранное", icon: "star", run: () => void bulk("star") },
           { label: "Отложить", icon: "clock", hint: "L", run: () => openSnooze(selection) },
-          { label: "В архив", icon: "archive", hint: "E", run: () => void bulk("archive") },
+          allSelectedArchived
+            ? { label: "Вернуть в инбокс", icon: "inbox", hint: "E", run: () => void bulk("inbox") }
+            : { label: "В архив", icon: "archive", hint: "E", run: () => void bulk("archive") },
           { label: "В корзину", icon: "trash", danger: true, run: () => void bulk("trash") },
         ]
       : [
@@ -109,14 +120,19 @@ const ThreadRow = memo(function ThreadRow({
           },
           { label: "Отложить", icon: "clock", hint: "L", run: () => openSnooze([thread.id]) },
           { separator: true },
-          { label: "В архив", icon: "archive", hint: "E", run: () => void archive(thread.id) },
+          archived
+            ? { label: "Вернуть в инбокс", icon: "inbox", hint: "E", run: () => void unarchive(thread.id) }
+            : { label: "В архив", icon: "archive", hint: "E", run: () => void archive(thread.id) },
           { label: "В корзину", icon: "trash", danger: true, run: () => void trash(thread.id) },
         ];
     openContextMenu(event.clientX, event.clientY, items);
   };
 
   const runSwipeAction = (action: SwipeAction) => {
-    if (action === "archive") void archive(thread.id);
+    if (action === "archive") {
+      if (archived) void unarchive(thread.id);
+      else void archive(thread.id);
+    }
     else if (action === "trash") void trash(thread.id);
     else if (action === "read") void toggleRead(thread.id);
     else if (action === "star") void toggleStar(thread.id);
@@ -275,7 +291,7 @@ const ThreadRow = memo(function ThreadRow({
           {thread.hasAttachments && (
             <Icon name="paperclip" size={11} style={{ color: "var(--text-4)", flex: "none" }} />
           )}
-          {thread.folderKind === "archive" && (
+          {archived && (
             <Icon name="check" size={11} style={{ color: "var(--text-4)", flex: "none" }} />
           )}
           {thread.snoozedUntil > Date.now() && (
@@ -333,10 +349,10 @@ const ThreadRow = memo(function ThreadRow({
         </button>
         <button
           className="icon-btn"
-          data-tip="В архив (E)"
-          onClick={() => void archive(thread.id)}
+          data-tip={archived ? "Вернуть в инбокс (E)" : "В архив (E)"}
+          onClick={() => void (archived ? unarchive(thread.id) : archive(thread.id))}
         >
-          <Icon name="archive" size={13} />
+          <Icon name={archived ? "inbox" : "archive"} size={13} />
         </button>
         </div>
       )}
@@ -358,6 +374,12 @@ export function ThreadList() {
   const syncing = useMail((s) => s.syncing);
   const selectedId = useMail((s) => s.selectedId);
   const selection = useMail((s) => s.selection);
+  const selectedArchived =
+    selection.length > 0 &&
+    selection.every((id) => {
+      const item = threads.find((candidate) => candidate.id === id);
+      return item ? threadArchived(item) : false;
+    });
   const bulk = useMail((s) => s.bulk);
   const clearSelection = useMail((s) => s.clearSelection);
   const archivingIds = useMail((s) => s.archivingIds);
@@ -433,8 +455,12 @@ export function ThreadList() {
             <button className="bulk-btn" data-tip="В избранное (S)" onClick={() => void bulk("star")}>
               <Icon name="star" size={14} />
             </button>
-            <button className="bulk-btn" data-tip="В архив (E)" onClick={() => void bulk("archive")}>
-              <Icon name="archive" size={14} />
+            <button
+              className="bulk-btn"
+              data-tip={selectedArchived ? "Вернуть в инбокс (E)" : "В архив (E)"}
+              onClick={() => void bulk(selectedArchived ? "inbox" : "archive")}
+            >
+              <Icon name={selectedArchived ? "inbox" : "archive"} size={14} />
             </button>
             <button className="bulk-btn danger" data-tip="В корзину" onClick={() => void bulk("trash")}>
               <Icon name="trash" size={14} />

@@ -327,7 +327,16 @@ function moveThread(threadId: string, targetKind: string) {
     return;
   }
   if (targetKind === "inbox") {
-    threadOverrides.set(threadId, { ...current, archived: false, trashed: false });
+    const currentFolder = folderOf(current.folderId ?? thread.folderId);
+    const inbox = folders.find(
+      (f) => f.accountId === thread.accountId && f.kind === "inbox",
+    );
+    threadOverrides.set(threadId, {
+      ...current,
+      archived: false,
+      trashed: false,
+      ...(currentFolder?.kind === "archive" && inbox ? { folderId: inbox.id } : {}),
+    });
     return;
   }
 
