@@ -55,22 +55,6 @@ export function MessageBody({ message }: { message: Message }) {
   return (
     <div className="msg-body-html">
       <div className="html-bar">
-        {unsubscribe && (
-          <button
-            className="chip unsubscribe-chip"
-            data-tip={
-              unsubscribe.oneClick
-                ? "Отписаться в один клик"
-                : unsubscribe.mailto
-                  ? "Открыть письмо для отписки"
-                  : "Открыть страницу отписки в браузере"
-            }
-            onClick={() => void unsubscribeFrom(message)}
-          >
-            <Icon name="x" size={11} />
-            Отписаться
-          </button>
-        )}
         <button
           className={`chip${!asText ? " active" : ""}`}
           onClick={() => setAsText(false)}
@@ -111,6 +95,22 @@ export function MessageBody({ message }: { message: Message }) {
           >
             Картинки всегда
             <Icon name="x" size={10} />
+          </button>
+        )}
+        {unsubscribe && (
+          <button
+            className="chip unsubscribe-chip"
+            data-tip={
+              unsubscribe.oneClick
+                ? "Отписаться в один клик"
+                : unsubscribe.mailto
+                  ? "Открыть письмо для отписки"
+                  : "Открыть страницу отписки в браузере"
+            }
+            onClick={() => void unsubscribeFrom(message)}
+          >
+            <Icon name="x" size={11} />
+            Отписаться
           </button>
         )}
       </div>

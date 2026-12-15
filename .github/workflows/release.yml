@@ -12,6 +12,9 @@ jobs:
   release:
     strategy:
       fail-fast: false
+      # tauri-action merges latest.json from the release assets; parallel matrix
+      # jobs race on that asset and one of them fails with "Not Found".
+      max-parallel: 1
       matrix:
         include:
           - platform: macos-latest

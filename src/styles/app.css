@@ -1372,14 +1372,7 @@ body.resizing iframe {
 }
 
 .chip.unsubscribe-chip {
-  color: #ff9a9a;
-  border-color: rgba(255, 107, 107, 0.28);
-  background: rgba(255, 107, 107, 0.08);
-}
-
-.chip.unsubscribe-chip:hover {
-  background: rgba(255, 107, 107, 0.16);
-  color: #ffb4b4;
+  margin-left: auto;
 }
 
 .chip.danger {
