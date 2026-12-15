@@ -3,20 +3,24 @@ import { openExternal } from "../lib/open";
 
 const STYLES = `
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #0b0d11; color-scheme: dark; max-width: 100%; overflow-x: hidden; }
+  /* Email HTML assumes the browser default: black text on white. Overriding
+     those defaults with the app's dark palette made uncoloured (or mistyped
+     like \`color: #fffff\`) text pale on white newsletter cards. The email's
+     own body/style colours still win because they come later or inline. */
+  html, body { margin: 0; padding: 0; background: #ffffff; color-scheme: light; max-width: 100%; overflow: hidden; }
   body {
-    color: #d3d8e0;
+    color: #1a1d21;
     font: 14px/1.62 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
     overflow-wrap: break-word;
   }
   div { max-width: 100%; }
-  a { color: #c4b5fd; text-decoration: none; border-bottom: 1px solid rgba(167,139,250,.35); }
+  a { color: #1f5fd0; text-decoration: none; border-bottom: 1px solid rgba(31,95,208,.3); }
   img, video { max-width: 100%; height: auto; }
   table { max-width: 100%; border-collapse: collapse; }
   td, th { overflow-wrap: break-word; }
   blockquote {
     margin: 8px 0; padding-left: 10px;
-    border-left: 2px solid #2a2f37; color: #a2aab7;
+    border-left: 2px solid #d3d8e0; color: #4b5563;
   }
   pre, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
   pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -34,19 +38,23 @@ function buildDocument(html: string, allowImages: boolean, nonce: string): strin
   let head = "";
   let body = html;
   let bodyStyle = "";
+  let htmlStyle = "";
   try {
     const parsed = new DOMParser().parseFromString(html, "text/html");
     head = Array.from(parsed.head.querySelectorAll("style"))
       .map((node) => node.outerHTML)
       .join("");
-    // The email's <body> often carries its own colours; dropping the element
-    // must not drop those, or a light letter inherits our dark text colour.
+    // Keep the document-level background/font rules many newsletters put on
+    // <html> or <body>; dropping the elements must not drop their colours.
+    htmlStyle = parsed.documentElement?.getAttribute("style") ?? "";
     bodyStyle = parsed.body.getAttribute("style") ?? "";
     body = parsed.body.innerHTML;
   } catch {
     // Fall back to the raw markup; the iframe is sandboxed either way.
   }
-  const bodyAttr = bodyStyle ? ` style="${bodyStyle.replace(/"/g, "&quot;")}"` : "";
+  const quoteStyle = (value: string) => value.replace(/"/g, "&quot;");
+  const htmlAttr = htmlStyle ? ` style="${quoteStyle(htmlStyle)}"` : "";
+  const bodyAttr = bodyStyle ? ` style="${quoteStyle(bodyStyle)}"` : "";
   // Link clicks must be caught inside the frame: WKWebView does not reliably
   // deliver sandboxed frame clicks to listeners installed by the parent.
   const bridge = `<script nonce="${nonce}">
@@ -63,7 +71,7 @@ function buildDocument(html: string, allowImages: boolean, nonce: string): strin
       window.parent.postMessage({ __noctLink: url }, "*");
     }, true);
   </script>`;
-  return `<!doctype html><html><head><base target="_blank">
+  return `<!doctype html><html${htmlAttr}><head><base target="_blank">
     <meta http-equiv="Content-Security-Policy" content="${csp}">
     <style>${STYLES}</style>${head}</head><body${bodyAttr}>${body}${bridge}</body></html>`;
 }
@@ -81,7 +89,6 @@ export const HtmlBody = memo(function HtmlBody({
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(120);
-  const [revision, setRevision] = useState(0);
   const nonceRef = useRef("");
   if (!nonceRef.current) {
     nonceRef.current =
@@ -99,44 +106,16 @@ export const HtmlBody = memo(function HtmlBody({
   useEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
-    const document = frame.contentDocument;
-    if (!document) return;
 
+    let bound: Document | null = null;
     let observer: ResizeObserver | undefined;
-    const update = () => {
-      const body = document.body;
-      if (!body) return;
-      // Measure the body, not the document element: the latter never reports
-      // less than the iframe viewport, so the frame could only ever grow.
-      const measured = body.scrollHeight || document.documentElement?.scrollHeight || 0;
-      if (measured > 0) setHeight(Math.min(6000, Math.max(60, measured)));
-    };
-
-    // Fonts and images change the layout after the first paint; without these
-    // retries a heavy marketing email could stay clipped at its header.
-    const timers = [0, 120, 400, 900, 1800].map((delay) =>
-      window.setTimeout(update, delay),
-    );
-    const images = Array.from(document.images);
-    images.forEach((image) => {
-      image.addEventListener("load", update);
-      image.addEventListener("error", update);
-    });
-    void document.fonts?.ready.then(update).catch(() => {});
-
-    // The injected script posts the clicked link out of the frame; opening it
-    // here keeps the sandbox in charge of the email HTML itself.
-    const onMessage = (event: MessageEvent) => {
-      if (event.source !== frame.contentWindow) return;
-      const payload = event.data as { __noctLink?: unknown } | null;
-      const url = typeof payload?.__noctLink === "string" ? payload.__noctLink : "";
-      if (/^(https?:|mailto:|tel:)/i.test(url)) void openExternal(url);
-    };
-    window.addEventListener("message", onMessage);
+    let images: HTMLImageElement[] = [];
+    let measureTimer = 0;
+    let last = 0;
 
     // Fallback for a frame whose injected script was blocked by a stricter
     // CSP: the parent can still see same-origin clicks.
-    const onClick = (event: MouseEvent) => {
+    function onClick(event: MouseEvent) {
       const target = event.target as HTMLElement | null;
       const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!anchor) return;
@@ -147,24 +126,99 @@ export const HtmlBody = memo(function HtmlBody({
       event.preventDefault();
       event.stopPropagation();
       void openExternal(url);
-    };
-    document.addEventListener("click", onClick, true);
+    }
 
-    update();
-    observer = new ResizeObserver(update);
-    if (document.body) observer.observe(document.body);
-    if (document.documentElement) observer.observe(document.documentElement);
-    return () => {
-      timers.forEach((timer) => window.clearTimeout(timer));
+    // ResizeObserver callbacks must not resize the frame synchronously: doing
+    // so makes WebKit emit "ResizeObserver loop completed with undelivered
+    // notifications" forever. Defer measuring to a macrotask and only commit
+    // real changes; a timeout also runs when the window is hidden, unlike rAF.
+    function measure() {
+      measureTimer = 0;
+      const current = frame?.contentDocument;
+      if (!current || !current.body) return;
+      if (current !== bound) {
+        bind();
+        return;
+      }
+      const body = current.body;
+      // Measure the body, not the document element: the latter never reports
+      // less than the iframe viewport, so the frame could only ever grow.
+      const measured = Math.max(
+        body.scrollHeight,
+        Math.ceil(body.getBoundingClientRect().height),
+      );
+      if (measured <= 0) return;
+      const next = Math.min(6000, Math.max(60, measured));
+      if (Math.abs(next - last) >= 1) {
+        last = next;
+        setHeight(next);
+      }
+    }
+
+    function update() {
+      if (measureTimer) return;
+      measureTimer = window.setTimeout(measure, 0);
+    }
+
+    function unbind() {
+      observer?.disconnect();
+      observer = undefined;
       images.forEach((image) => {
         image.removeEventListener("load", update);
         image.removeEventListener("error", update);
       });
-      window.removeEventListener("message", onMessage);
-      document.removeEventListener("click", onClick, true);
-      observer?.disconnect();
+      images = [];
+      bound?.removeEventListener("click", onClick, true);
+      bound = null;
+    }
+
+    function bind() {
+      const current = frame?.contentDocument;
+      if (!current) return;
+      if (current !== bound) {
+        unbind();
+        bound = current;
+        current.addEventListener("click", onClick, true);
+        images = Array.from(current.images);
+        images.forEach((image) => {
+          image.addEventListener("load", update);
+          image.addEventListener("error", update);
+        });
+        void current.fonts?.ready.then(update).catch(() => {});
+        observer = new ResizeObserver(update);
+        // Observing <html> would loop: its client height follows the iframe size.
+        if (current.body) observer.observe(current.body);
+      }
+      update();
+    }
+
+    // The injected script posts the clicked link out of the frame; opening it
+    // here keeps the sandbox in charge of the email HTML itself.
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frame.contentWindow) return;
+      const payload = event.data as { __noctLink?: unknown } | null;
+      const url = typeof payload?.__noctLink === "string" ? payload.__noctLink : "";
+      if (/^(https?:|mailto:|tel:)/i.test(url)) void openExternal(url);
     };
-  }, [doc, revision]);
+    window.addEventListener("message", onMessage);
+    frame.addEventListener("load", bind);
+
+    // `srcdoc` can finish loading before passive effects run, so the load
+    // event is not guaranteed; poll through the first layout window to catch
+    // the document swap, then let images and ResizeObserver drive updates.
+    const timers = [0, 50, 150, 400, 900, 1800].map((delay) =>
+      window.setTimeout(bind, delay),
+    );
+    bind();
+
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      if (measureTimer) window.clearTimeout(measureTimer);
+      window.removeEventListener("message", onMessage);
+      frame.removeEventListener("load", bind);
+      unbind();
+    };
+  }, [doc]);
 
   return (
     <iframe
@@ -173,7 +227,6 @@ export const HtmlBody = memo(function HtmlBody({
       sandbox="allow-scripts allow-same-origin"
       srcDoc={doc}
       style={{ height }}
-      onLoad={() => setRevision((value) => value + 1)}
       title="Письмо в HTML"
     />
   );
