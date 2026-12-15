@@ -384,12 +384,12 @@ impl Store {
     fn reset_folder_sync_if_needed(&self) -> Result<()> {
         let mut conn = self.lock();
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version >= 2 {
+        if version >= 3 {
             return Ok(());
         }
         let tx = conn.transaction()?;
         tx.execute("DELETE FROM folder_sync", [])?;
-        tx.pragma_update(None, "user_version", 2)?;
+        tx.pragma_update(None, "user_version", 3)?;
         tx.commit()?;
         Ok(())
     }
@@ -1985,7 +1985,9 @@ fn upsert_incoming_tx(
          mailbox = excluded.mailbox, uid = excluded.uid, \
          remote_id = excluded.remote_id, \
          date = CASE WHEN excluded.date = 0 THEN messages.date ELSE excluded.date END, \
-         has_attachments = excluded.has_attachments",
+         has_attachments = excluded.has_attachments, \
+         list_unsubscribe = COALESCE(excluded.list_unsubscribe, messages.list_unsubscribe), \
+         list_unsubscribe_post = COALESCE(excluded.list_unsubscribe_post, messages.list_unsubscribe_post)",
         params![
             incoming.id,
             thread_id,
