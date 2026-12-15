@@ -63,6 +63,98 @@ const PRESETS: Record<
   },
 };
 
+const PROVIDER_ORDER: Provider[] = ["gmail", "yandex", "mailru", "custom"];
+
+const PROVIDER_SHORT: Record<Provider, string> = {
+  gmail: "Gmail",
+  yandex: "Яндекс",
+  mailru: "Mail.ru",
+  custom: "Другой",
+};
+
+function ProviderLogo({ provider }: { provider: Provider }) {
+  if (provider === "gmail") {
+    return (
+      <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true">
+        <rect x="2" y="11" width="44" height="26" rx="4" fill="#ffffff" />
+        <path
+          fill="#4285f4"
+          d="M4.5 37h7.5V22.75L2 16.75v17.25C2 35.65 3.1 37 4.5 37z"
+        />
+        <path
+          fill="#34a853"
+          d="M36 37h7.5c1.4 0 2.5-1.35 2.5-3V16.75l-10 6V37z"
+        />
+        <path
+          fill="#fbbc04"
+          d="M36 11.5v11.25L46 16.75v-3c0-4.35-4.95-6.75-8.4-4.05L36 11.5z"
+        />
+        <path
+          fill="#ea4335"
+          d="M12 22.75V11.5l12 9 12-9v11.25l-12 9-12-9z"
+        />
+      </svg>
+    );
+  }
+  if (provider === "yandex") {
+    return (
+      <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true">
+        <rect x="6" y="6" width="36" height="36" rx="8" fill="#ffffff" />
+        <text
+          x="24"
+          y="33"
+          textAnchor="middle"
+          fontFamily="Arial, Helvetica, sans-serif"
+          fontSize="25"
+          fontWeight="700"
+          fill="#fc3f1d"
+        >
+          Я
+        </text>
+      </svg>
+    );
+  }
+  if (provider === "mailru") {
+    return (
+      <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true">
+        <rect x="6" y="6" width="36" height="36" rx="8" fill="#005ff9" />
+        <text
+          x="24"
+          y="33"
+          textAnchor="middle"
+          fontFamily="Arial, Helvetica, sans-serif"
+          fontSize="26"
+          fontWeight="700"
+          fill="#ffffff"
+        >
+          @
+        </text>
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true" fill="none">
+      <rect x="6" y="6" width="36" height="36" rx="8" fill="rgba(255,255,255,0.08)" />
+      <rect
+        x="13"
+        y="16"
+        width="22"
+        height="16"
+        rx="4"
+        stroke="currentColor"
+        strokeWidth="2.2"
+      />
+      <path
+        d="m14 18 10 7.5L34 18"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function AddAccountDialog() {
   const open = useMail((s) => s.addOpen);
   const setOpen = useMail((s) => s.setAddOpen);
@@ -94,6 +186,22 @@ export function AddAccountDialog() {
 
   const update = (key: keyof typeof EMPTY) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm((prev) => ({ ...prev, [key]: event.target.value }));
+
+  const chooseProvider = (provider: Provider) => {
+    const preset = PRESETS[provider];
+    setForm((prev) => ({
+      ...prev,
+      provider,
+      ...(provider === "custom"
+        ? {}
+        : {
+            imapHost: preset.imapHost,
+            imapPort: preset.imapPort,
+            smtpHost: preset.smtpHost,
+            smtpPort: preset.smtpPort,
+          }),
+    }));
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -150,34 +258,28 @@ export function AddAccountDialog() {
         </div>
 
         <div className="dialog-body">
-          <div className="field">
-            <label htmlFor="acc-provider">Сервис</label>
-            <select
-              id="acc-provider"
-              value={form.provider}
-              onChange={(event) => {
-                const provider = event.target.value as Provider;
-                const preset = PRESETS[provider];
-                setForm((prev) => ({
-                  ...prev,
-                  provider,
-                  ...(provider === "custom"
-                    ? {}
-                    : {
-                        imapHost: preset.imapHost,
-                        imapPort: preset.imapPort,
-                        smtpHost: preset.smtpHost,
-                        smtpPort: preset.smtpPort,
-                      }),
-                }));
-              }}
-            >
-              {(Object.keys(PRESETS) as Provider[]).map((provider) => (
-                <option key={provider} value={provider}>
-                  {PRESETS[provider].label}
-                </option>
-              ))}
-            </select>
+          <div className="provider-field">
+            <span className="provider-label">Сервис</span>
+            <div className="provider-grid" role="radiogroup" aria-label="Сервис">
+              {PROVIDER_ORDER.map((provider) => {
+                const active = form.provider === provider;
+                return (
+                  <button
+                    key={provider}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`provider-tile${active ? " active" : ""}`}
+                    onClick={() => chooseProvider(provider)}
+                  >
+                    <span className="provider-logo">
+                      <ProviderLogo provider={provider} />
+                    </span>
+                    <span className="provider-name">{PROVIDER_SHORT[provider]}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="dialog-note">
