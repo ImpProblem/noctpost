@@ -1265,6 +1265,49 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
     });
 }
 
+/// Fallback for IMAP when the server keeps the IDLE session alive with
+/// "* OK Still here" lines: `wait_with_timeout` keeps reading those, so its
+/// timeout may never fire. This ticker guarantees the configured interval is
+/// honoured even without a single mailbox event.
+fn spawn_periodic_sync(handle: tauri::AppHandle, store: Arc<Store>) {
+    let app = handle;
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(30));
+        let interval = app.state::<AppState>().sync_interval.load(Ordering::Relaxed);
+        if interval == 0 {
+            continue;
+        }
+        let accounts = match store.accounts_for_sync() {
+            Ok(accounts) => accounts,
+            Err(_) => continue,
+        };
+        let now = now_ms();
+        for account in accounts {
+            // Gmail has its own polling watcher.
+            if account.provider == "gmail" {
+                continue;
+            }
+            if now - account.last_sync_at < interval as i64 * 1000 {
+                continue;
+            }
+            let Ok(password) = password_for(&account.email) else {
+                continue;
+            };
+            let before = store.account_stamp(&account.id).unwrap_or(0);
+            let synced = {
+                let _gate = imap_sync_gate().lock().unwrap_or_else(|e| e.into_inner());
+                noct_core::mail::sync_inbox(&store, &account, &password)
+            };
+            if synced.is_ok() {
+                let after = store.account_stamp(&account.id).unwrap_or(0);
+                if after != before {
+                    let _ = app.emit("mail:changed", account.id.clone());
+                }
+            }
+        }
+    });
+}
+
 fn spawn_watchers(handle: tauri::AppHandle, store: Arc<Store>) {
     let accounts = match store.accounts_for_sync() {
         Ok(accounts) => accounts,
@@ -1304,6 +1347,7 @@ pub fn run() {
                 sync_interval: Arc::new(AtomicU64::new(300)),
             });
             spawn_watchers(app.handle().clone(), store.clone());
+            spawn_periodic_sync(app.handle().clone(), store.clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
