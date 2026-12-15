@@ -795,7 +795,7 @@ export const useMail = create<MailState>((set, get) => {
         snoozedCount: boot.snoozed,
         accountViews: boot.accountViews,
       });
-      const threads = await loadThreads();
+      await loadThreads();
       set({
         ready: true,
         sidebarCollapsed: (() => {
@@ -811,8 +811,9 @@ export const useMail = create<MailState>((set, get) => {
         for (const id of savedTabs.tabs) titles[id] = savedTabs.titles[id] ?? "Письмо";
         set({ openTabs: savedTabs.tabs, tabTitles: titles });
       }
+      // Do not auto-open the first thread: selecting marks it read, and doing
+      // that on launch would silently eat the unread badge of fresh mail.
       if (savedTabs.active) await get().select(savedTabs.active);
-      else if (threads[0]) await selectSingle(threads[0].id);
       if (boot.accounts.some((a) => (a.imapHost || a.provider === "gmail") && a.lastSyncAt === 0))
         void get().sync();
       void get().checkUpdate(true);
@@ -1499,16 +1500,15 @@ export const useMail = create<MailState>((set, get) => {
         selection: [],
         selectionAnchor: null,
       });
-      const threads = await loadThreads();
-      if (threads[0]) await selectSingle(threads[0].id);
-      else set({ selectedId: null, detail: null });
+      await loadThreads();
+      set({ selectedId: null, detail: null });
     },
 
     setFilters: async (patch) => {
       set({ ...patch, workspaceTab: "mail" });
       const threads = await loadThreads();
       if (get().selectedId && !threads.some((t) => t.id === get().selectedId)) {
-        await get().select(threads[0]?.id ?? null);
+        set({ selectedId: null, detail: null });
       }
     },
 
@@ -1516,7 +1516,7 @@ export const useMail = create<MailState>((set, get) => {
       set({ hideArchived: hide, workspaceTab: "mail" });
       const threads = await loadThreads();
       if (get().selectedId && !threads.some((t) => t.id === get().selectedId)) {
-        await get().select(threads[0]?.id ?? null);
+        set({ selectedId: null, detail: null });
       }
     },
 
