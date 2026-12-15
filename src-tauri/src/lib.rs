@@ -1275,8 +1275,13 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Sleep until the configured background interval elapses. A zero interval
-/// means "manual only": keep checking the setting until the user changes it.
+/// Gmail has no IDLE session: poll history cheaply instead of waiting for the
+/// full fallback interval (which stays for IMAP keepalive fallback). 15s feels
+/// near-instant while still costing only ~2 quota units per request.
+const GMAIL_POLL_SECONDS: u64 = 15;
+
+/// Sleep until the next Gmail poll. A zero interval means "manual only": keep
+/// checking the setting until the user changes it.
 fn wait_for_interval(interval: Arc<AtomicU64>) {
     let mut waited = 0u64;
     loop {
@@ -1286,10 +1291,11 @@ fn wait_for_interval(interval: Arc<AtomicU64>) {
             waited = 0;
             continue;
         }
-        if waited >= target {
+        let effective = target.min(GMAIL_POLL_SECONDS);
+        if waited >= effective {
             return;
         }
-        let step = (target - waited).min(15);
+        let step = (effective - waited).min(5);
         std::thread::sleep(Duration::from_secs(step));
         waited += step;
     }
@@ -1317,17 +1323,21 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
             let Some(account) = store.get_account(&account_id).ok().flatten() else {
                 break;
             };
-            let password = match password_for(&account.email) {
-                Ok(password) => password,
-                Err(_) => {
-                    std::thread::sleep(Duration::from_secs(60));
-                    continue;
-                }
-            };
             let interval_handle = app.state::<AppState>().sync_interval.clone();
 
             if account.provider == "gmail" {
-                wait_for_interval(interval_handle);
+                // Sync once right after launch when background mail is enabled,
+                // then poll every GMAIL_POLL_SECONDS. Manual mode (0) waits
+                // until the user enables checking again.
+                if interval_handle.load(Ordering::Relaxed) == 0 {
+                    wait_for_interval(interval_handle);
+                    continue;
+                }
+                if first {
+                    first = false;
+                } else {
+                    wait_for_interval(interval_handle);
+                }
                 let before = store.account_stamp(&account.id).unwrap_or(0);
                 if gmail::sync_account(&store, &account).is_ok() {
                     let after = store.account_stamp(&account.id).unwrap_or(0);
@@ -1337,6 +1347,14 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
                 }
                 continue;
             }
+
+            let password = match password_for(&account.email) {
+                Ok(password) => password,
+                Err(_) => {
+                    std::thread::sleep(Duration::from_secs(60));
+                    continue;
+                }
+            };
 
             let interval = interval_handle.load(Ordering::Relaxed);
             // Catch up after a restart or a dropped connection: IDLE only

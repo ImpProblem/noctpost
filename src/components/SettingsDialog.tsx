@@ -477,8 +477,8 @@ export function SettingsDialog() {
                 <div className="settings-account-text">
                   <div className="settings-account-name">Проверять почту</div>
                   <div className="settings-account-email">
-                    IMAP приходит мгновенно через IDLE; интервал — для Gmail и резервной
-                    проверки
+                    IMAP приходит мгновенно через IDLE; Gmail проверяется каждые 15 секунд.
+                    Интервал — резервная проверка
                   </div>
                 </div>
                 <select
