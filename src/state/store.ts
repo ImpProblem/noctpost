@@ -303,6 +303,7 @@ function draftHasContent(draft: ComposerDraft): boolean {
 let serverDraftTimer: number | undefined;
 let serverDraftChain: Promise<void> = Promise.resolve();
 let lastDraftErrorAt = 0;
+let readRefreshTimer: number | undefined;
 
 function enqueueServerDraft(task: () => Promise<void>) {
   serverDraftChain = serverDraftChain.then(task, task).catch(() => undefined);
@@ -1515,13 +1516,22 @@ export const useMail = create<MailState>((set, get) => {
                 }
               : s.detail,
         }));
-        const boot = await api.bootstrap();
-        set({
-          accounts: boot.accounts,
-          folders: boot.folders,
-          snoozedCount: boot.snoozed,
-          accountViews: boot.accountViews,
-        });
+        // Rapidly opening unread messages should not run the full counter
+        // aggregation for each one; one refresh half a second later is enough.
+        if (readRefreshTimer === undefined) {
+          readRefreshTimer = window.setTimeout(() => {
+            readRefreshTimer = undefined;
+            void (async () => {
+              const boot = await api.bootstrap();
+              set({
+                accounts: boot.accounts,
+                folders: boot.folders,
+                snoozedCount: boot.snoozed,
+                accountViews: boot.accountViews,
+              });
+            })();
+          }, 700);
+        }
       }
     },
 

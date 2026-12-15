@@ -635,7 +635,7 @@ fn sync_full(
                         fetched += 1;
                     }
                     // Gmail counts each get against a per-minute query budget.
-                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    std::thread::sleep(std::time::Duration::from_millis(60));
                 }
             }
             Err(error) => eprintln!("gmail list {label}: {error}"),
@@ -652,7 +652,7 @@ fn sync_full(
             if ingest(tokens, store, account, folders, "ARCHIVE", &item.id).is_some() {
                 fetched += 1;
             }
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::thread::sleep(std::time::Duration::from_millis(60));
         }
     }
 
@@ -726,7 +726,7 @@ fn sync_incremental(
         if ingest_full(store, account, folders, folder, full).is_some() {
             fetched += 1;
         }
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::thread::sleep(std::time::Duration::from_millis(60));
     }
 
     if !latest_history.is_empty() {
@@ -756,7 +756,19 @@ pub fn sync_account(store: &Store, account: &Account) -> Result<SyncReport> {
     let fetched = match history {
         Some(start) => match sync_incremental(&mut tokens, store, account, &folders, &start)? {
             Some(fetched) => fetched,
-            None => sync_full(&mut tokens, store, account, &folders)?,
+            None => {
+                // The old cursor expired: rebuild the window and remember the
+                // fresh one, otherwise every cycle would start with a 404.
+                let fetched = sync_full(&mut tokens, store, account, &folders)?;
+                if !QUOTA_HIT.load(Ordering::Relaxed) {
+                    if let Ok(fresh) = profile(&mut tokens) {
+                        if !fresh.history_id.is_empty() {
+                            store.set_gmail_history(&account.id, &fresh.history_id)?;
+                        }
+                    }
+                }
+                fetched
+            }
         },
         None => {
             // Only the first pass needs the profile: it seeds the history cursor.

@@ -188,12 +188,15 @@ fn sync_mailbox(
         stored_uid.unwrap_or(0) as u32
     };
 
+    let mut full_remote: Option<std::collections::HashSet<u32>> = None;
     let mut uids: Vec<u32> = if full {
-        session
+        let all: std::collections::HashSet<u32> = session
             .uid_search("ALL")
             .context("uid search")?
             .into_iter()
-            .collect()
+            .collect();
+        full_remote = Some(all.clone());
+        all.into_iter().collect()
     } else {
         let mut found = session
             .uid_search(&format!("UID {}:*", previous_uid.saturating_add(1)))
@@ -261,11 +264,14 @@ fn sync_mailbox(
     // exceeds our fetch window). A quiet sync no longer runs UID SEARCH ALL.
     let local = store.folder_uids(&account.id, mailbox_name)?;
     if full || (local.len() as i64) > exists {
-        let remote: std::collections::HashSet<u32> = session
-            .uid_search("ALL")
-            .context("uid search all")?
-            .into_iter()
-            .collect();
+        let remote: std::collections::HashSet<u32> = match full_remote {
+            Some(set) => set,
+            None => session
+                .uid_search("ALL")
+                .context("uid search all")?
+                .into_iter()
+                .collect(),
+        };
         let stale: Vec<i64> = local
             .into_iter()
             .filter(|uid| !remote.contains(&(*uid as u32)))
