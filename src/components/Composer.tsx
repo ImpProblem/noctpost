@@ -39,17 +39,19 @@ export function Composer() {
   }, [open]);
 
   useEffect(() => {
-    if (!open || minimized) return;
-    const id = window.setTimeout(() => {
-      if (toRef.current && !toRef.current.value) toRef.current.focus();
-      else if (bodyRef.current) {
-        bodyRef.current.focus();
-        // Replies start above the quote/signature, not after them.
-        if (draft.mode !== "new" || draft.body.startsWith("\n\n-- ")) {
-          bodyRef.current.setSelectionRange(0, 0);
-        }
-      }
-    }, 30);
+    if (!open) return;
+    const id = minimized
+      ? undefined
+      : window.setTimeout(() => {
+          if (toRef.current && !toRef.current.value) toRef.current.focus();
+          else if (bodyRef.current) {
+            bodyRef.current.focus();
+            // Replies start above the quote/signature, not after them.
+            if (draft.mode !== "new" || draft.body.startsWith("\n\n-- ")) {
+              bodyRef.current.setSelectionRange(0, 0);
+            }
+          }
+        }, 30);
 
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
@@ -59,7 +61,7 @@ export function Composer() {
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      window.clearTimeout(id);
+      if (id !== undefined) window.clearTimeout(id);
       window.removeEventListener("keydown", onKey);
     };
   }, [open, minimized, send]);
@@ -68,61 +70,48 @@ export function Composer() {
 
   if (minimized) {
     return (
-      <div
-        className="composer-mini"
-        role="button"
-        tabIndex={0}
-        data-tip="Развернуть письмо"
-        onClick={() => setMinimized(false)}
-        onKeyDown={(event) => {
-          if (event.target !== event.currentTarget) return;
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            setMinimized(false);
-          }
-        }}
-      >
-        <span className="composer-mini-icon">
-          <Icon name="send" size={14} />
-        </span>
-        <span className="composer-mini-text">
-          <span className="composer-mini-title">
-            {draft.subject.trim() || TITLES[draft.mode]}
-          </span>
-          <span className="composer-mini-sub">{draft.to.trim() || "Без получателя"}</span>
-        </span>
-        <span className="composer-mini-actions">
-          <button
-            className="icon-btn"
-            data-tip="Отправить (⌘⏎)"
-            onClick={(event) => {
-              event.stopPropagation();
-              void send();
-            }}
-          >
+      <div className="composer-mini">
+        <div className="composer-mini-head">
+          <span className="composer-mini-icon">
             <Icon name="send" size={14} />
-          </button>
-          <button
-            className="icon-btn"
-            data-tip="Развернуть"
-            onClick={(event) => {
-              event.stopPropagation();
-              setMinimized(false);
-            }}
-          >
-            <Icon name="panel" size={14} />
-          </button>
-          <button
-            className="icon-btn"
-            data-tip="Закрыть"
-            onClick={(event) => {
-              event.stopPropagation();
-              requestClose();
-            }}
-          >
-            <Icon name="x" size={14} />
-          </button>
-        </span>
+          </span>
+          <input
+            className="composer-mini-input composer-mini-to"
+            value={draft.to}
+            onChange={(event) => update({ to: event.target.value })}
+            placeholder="Кому"
+            spellCheck={false}
+          />
+          <span className="composer-mini-actions">
+            <button className="icon-btn" data-tip="Отправить (⌘⏎)" onClick={() => void send()}>
+              <Icon name="send" size={14} />
+            </button>
+            <button
+              className="icon-btn"
+              data-tip="Развернуть"
+              onClick={() => setMinimized(false)}
+            >
+              <Icon name="panel" size={14} />
+            </button>
+            <button className="icon-btn" data-tip="Закрыть" onClick={requestClose}>
+              <Icon name="x" size={14} />
+            </button>
+          </span>
+        </div>
+        <input
+          className="composer-mini-input composer-mini-subject"
+          value={draft.subject}
+          onChange={(event) => update({ subject: event.target.value })}
+          placeholder="Тема"
+          spellCheck={false}
+        />
+        <textarea
+          className="composer-mini-body"
+          value={draft.body}
+          onChange={(event) => update({ body: event.target.value })}
+          placeholder="Текст письма"
+          rows={5}
+        />
       </div>
     );
   }

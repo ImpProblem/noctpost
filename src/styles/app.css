@@ -2795,12 +2795,12 @@ body.resizing iframe {
   right: 16px;
   bottom: calc(var(--statusbar-h) + 58px);
   z-index: 64;
-  width: min(340px, calc(100vw - 32px));
-  min-height: 54px;
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(360px, 60vh);
   display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 9px 9px 11px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
   background: #171b21;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
@@ -2813,9 +2813,15 @@ body.resizing iframe {
   border-color: var(--accent-line);
 }
 
+.composer-mini-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .composer-mini-icon {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   flex: none;
   display: grid;
   place-items: center;
@@ -2824,29 +2830,50 @@ body.resizing iframe {
   color: var(--accent);
 }
 
-.composer-mini-text {
-  flex: 1;
+.composer-mini-input {
+  height: 26px;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.composer-mini-title {
-  font-size: 12.5px;
-  font-weight: 600;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
 }
 
-.composer-mini-sub {
-  font-size: 11px;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.composer-mini-input:focus {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.composer-mini-to {
+  flex: 1;
+}
+
+.composer-mini-subject {
+  font-weight: 600;
+}
+
+.composer-mini-body {
+  flex: 1;
+  min-height: 96px;
+  max-height: 220px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  outline: none;
+  resize: vertical;
+}
+
+.composer-mini-body:focus {
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
 }
 
 .composer-mini-actions {
