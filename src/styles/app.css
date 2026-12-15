@@ -3750,6 +3750,57 @@ body.resizing iframe {
   background: var(--accent-soft);
 }
 
+.gmail-steps {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.gmail-steps ol {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  color: var(--accent);
+}
+
+.gmail-oauth {
+  font-size: 12px;
+  color: var(--text-4);
+}
+
+.gmail-oauth summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.gmail-oauth[open] {
+  display: grid;
+  gap: 8px;
+}
+
+.gmail-oauth .gmail-connect {
+  justify-self: start;
+}
+
 /* ---------------------------------------------------------- context menu */
 
 .context-menu {

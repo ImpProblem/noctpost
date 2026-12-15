@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { openExternal } from "../lib/open";
 import { useMail } from "../state/store";
 import type { NewAccountInput } from "../types";
 import { Icon } from "./Icon";
@@ -54,7 +55,7 @@ const PRESETS: Record<
   },
   gmail: {
     label: "Gmail",
-    hint: "Можно по паролю приложения или кнопкой «Почта Google» ниже.",
+    hint: "Нужен пароль приложения: обычный пароль Google для IMAP не подойдёт.",
     imapHost: "imap.gmail.com",
     imapPort: "993",
     smtpHost: "smtp.gmail.com",
@@ -98,7 +99,11 @@ export function AddAccountDialog() {
     event.preventDefault();
     if (busy) return;
     const email = form.email.trim();
-    if (!email.includes("@") || form.password.length === 0 || !form.imapHost.trim()) {
+    // Google shows app passwords with spaces ("abcd efgh ijkl mnop");
+    // IMAP expects the 16 letters without them.
+    const password =
+      form.provider === "gmail" ? form.password.replace(/\s+/g, "") : form.password;
+    if (!email.includes("@") || password.length === 0 || !form.imapHost.trim()) {
       setError("Нужны адрес, пароль и IMAP-сервер");
       return;
     }
@@ -106,7 +111,7 @@ export function AddAccountDialog() {
     const input: NewAccountInput = {
       name: form.name.trim() || email.split("@")[0],
       email,
-      password: form.password,
+      password,
       imapHost: form.imapHost.trim(),
       imapPort: Number(form.imapPort) || 993,
       imapSecurity: "tls",
@@ -180,6 +185,26 @@ export function AddAccountDialog() {
             {PRESETS[form.provider].hint}
           </div>
 
+          {form.provider === "gmail" && (
+            <div className="gmail-steps">
+              <ol>
+                <li>
+                  Откройте{" "}
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => void openExternal("https://myaccount.google.com/apppasswords")}
+                  >
+                    пароли приложений Google
+                  </button>{" "}
+                  и включите двухэтапную проверку, если ещё не включена.
+                </li>
+                <li>Создайте пароль приложения для noctpost и скопируйте 16 символов.</li>
+                <li>Вставьте его в поле «Пароль» ниже — пробелы можно не убирать.</li>
+              </ol>
+            </div>
+          )}
+
           <div className="form-row">
             <div className="field">
               <label htmlFor="acc-name">Название</label>
@@ -206,13 +231,17 @@ export function AddAccountDialog() {
           </div>
 
           <div className="field">
-            <label htmlFor="acc-password">Пароль</label>
+            <label htmlFor="acc-password">
+              {form.provider === "gmail" ? "Пароль приложения" : "Пароль"}
+            </label>
             <input
               id="acc-password"
               type="password"
               value={form.password}
               onChange={update("password")}
-              placeholder="пароль от ящика"
+              placeholder={
+                form.provider === "gmail" ? "16 символов из Google" : "пароль от ящика"
+              }
               autoComplete="new-password"
             />
           </div>
@@ -265,30 +294,40 @@ export function AddAccountDialog() {
           </div>
 
           {error && <div className="dialog-error">{error}</div>}
+
+          {form.provider === "gmail" && (
+            <details className="gmail-oauth">
+              <summary>Войти через Google (OAuth)</summary>
+              <div className="dialog-note">
+                Работает только для аккаунтов, добавленных в тестировщики Google
+                Cloud. Для всех остальных — пароль приложения выше.
+              </div>
+              <button
+                type="button"
+                className="btn gmail-connect"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    await api.gmailAuth();
+                    setOpen(false);
+                    pushToast("Gmail подключён");
+                    void sync();
+                  } catch (cause) {
+                    setError(String(cause));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Войти через Google
+              </button>
+            </details>
+          )}
         </div>
 
         <div className="dialog-actions">
-          <button
-            type="button"
-            className="btn gmail-connect"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError("");
-              try {
-                await api.gmailAuth();
-                setOpen(false);
-                pushToast("Gmail подключён");
-                void sync();
-              } catch (cause) {
-                setError(String(cause));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Почта Google
-          </button>
           <button type="button" className="btn" onClick={() => setOpen(false)}>
             Отмена
           </button>
