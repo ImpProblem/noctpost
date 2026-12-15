@@ -99,10 +99,18 @@ export interface Message {
   subject: string;
   bodyText: string;
   bodyHtml: string | null;
+  /** False while only the header is loaded; the reader fetches the body. */
+  bodyLoaded?: boolean;
   date: number;
   unread: boolean;
   hasAttachments: boolean;
   attachments: Attachment[];
+}
+
+export interface MessageBody {
+  id: string;
+  bodyText: string;
+  bodyHtml: string | null;
 }
 
 export interface ThreadDetail {

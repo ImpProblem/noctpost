@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Message } from "../types";
+import { useMail } from "../state/store";
 import { MessageBody } from "./MessageBody";
 
 /**
  * Long threads can hold dozens of HTML emails. Mount the body only when it
- * comes near the reader viewport; the first message is always eager so the
- * opening screen never waits for an observer callback.
+ * comes near the reader viewport; the body itself is fetched separately from
+ * the thread headers. The first message is always eager so the opening screen
+ * never waits for an observer callback.
  */
 export function LazyMessageBody({
   message,
@@ -16,6 +18,13 @@ export function LazyMessageBody({
 }) {
   const slotRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(eager);
+  const loadBodies = useMail((state) => state.loadMessageBodies);
+
+  useEffect(() => {
+    if (shown && message.bodyLoaded === false) {
+      loadBodies([message.id]);
+    }
+  }, [shown, message.bodyLoaded, message.id, loadBodies]);
 
   useEffect(() => {
     if (shown) return;
@@ -41,7 +50,7 @@ export function LazyMessageBody({
 
   return (
     <div className="msg-body-slot" ref={slotRef}>
-      {shown ? (
+      {shown && message.bodyLoaded !== false ? (
         <MessageBody message={message} />
       ) : (
         <div className="msg-body-placeholder" aria-hidden="true" />

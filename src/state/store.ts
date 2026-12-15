@@ -198,6 +198,7 @@ interface MailState {
   undoLast: () => Promise<void>;
   toggleStar: (id: string) => Promise<void>;
   archive: (id: string) => Promise<void>;
+  loadMessageBodies: (ids: string[]) => void;
   step: (delta: number) => void;
   setPaletteOpen: (open: boolean) => void;
   pushToast: (text: string) => void;
@@ -304,6 +305,52 @@ let serverDraftTimer: number | undefined;
 let serverDraftChain: Promise<void> = Promise.resolve();
 let lastDraftErrorAt = 0;
 let readRefreshTimer: number | undefined;
+let bodyQueue: string[] = [];
+let bodyQueued = new Set<string>();
+let bodyTimer: number | undefined;
+
+function enqueueMessageBodies(ids: string[]) {
+  for (const id of ids) {
+    if (!bodyQueued.has(id)) {
+      bodyQueued.add(id);
+      bodyQueue.push(id);
+    }
+  }
+  if (bodyQueue.length === 0 || bodyTimer !== undefined) return;
+  bodyTimer = window.setTimeout(() => {
+    bodyTimer = undefined;
+    const batch = bodyQueue;
+    bodyQueue = [];
+    bodyQueued = new Set();
+    void (async () => {
+      try {
+        const bodies = await api.getMessageBodies(batch);
+        const map = new Map(bodies.map((body) => [body.id, body]));
+        useMail.setState((state) => {
+          if (!state.detail) return {};
+          return {
+            detail: {
+              ...state.detail,
+              messages: state.detail.messages.map((message) => {
+                const body = map.get(message.id);
+                return body
+                  ? {
+                      ...message,
+                      bodyText: body.bodyText,
+                      bodyHtml: body.bodyHtml,
+                      bodyLoaded: true,
+                    }
+                  : message;
+              }),
+            },
+          };
+        });
+      } catch {
+        // Leave the placeholder in place; reopening the thread retries.
+      }
+    })();
+  }, 30);
+}
 
 function enqueueServerDraft(task: () => Promise<void>) {
   serverDraftChain = serverDraftChain.then(task, task).catch(() => undefined);
@@ -1494,10 +1541,18 @@ export const useMail = create<MailState>((set, get) => {
         selectedId: id,
         detailLoading: true,
       });
-      const detail = await api.getThread(id);
+      const detail = await api.getThreadHeaders(id);
       if (get().selectedId !== id) return;
       set({
-        detail,
+        detail: detail
+          ? {
+              ...detail,
+              messages: detail.messages.map((message) => ({
+                ...message,
+                bodyLoaded: false,
+              })),
+            }
+          : detail,
         detailLoading: false,
         tabTitles: detail
           ? { ...get().tabTitles, [id]: detail.thread.subject || "Письмо" }
@@ -1838,6 +1893,10 @@ export const useMail = create<MailState>((set, get) => {
       }
       const undo = pushUndo("archive", [id], {}, flags);
       pushUndoToast("В архиве", undo);
+    },
+
+    loadMessageBodies: (ids) => {
+      if (ids.length > 0) enqueueMessageBodies(ids);
     },
 
     step: (delta) => {

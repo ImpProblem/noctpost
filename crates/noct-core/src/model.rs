@@ -209,6 +209,14 @@ pub struct Message {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MessageBody {
+    pub id: String,
+    pub body_text: String,
+    pub body_html: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ThreadDetail {
     pub thread: ThreadSummary,
     pub messages: Vec<Message>,

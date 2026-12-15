@@ -662,6 +662,104 @@ impl Store {
         Ok(Some(ThreadDetail { thread, messages }))
     }
 
+    /// Thread metadata plus message headers, without the (potentially huge)
+    /// bodies. The reader asks for visible bodies separately.
+    pub fn get_thread_headers(&self, thread_id: &str) -> Result<Option<ThreadDetail>> {
+        let conn = self.lock();
+        let thread = conn
+            .query_row(
+                &format!("SELECT {THREAD_COLUMNS} {THREAD_FROM} WHERE t.id = ?1"),
+                params![thread_id],
+                row_to_thread,
+            )
+            .optional()?;
+        let Some(thread) = thread else {
+            return Ok(None);
+        };
+
+        let mut stmt = conn.prepare(
+            "SELECT id, thread_id, account_id, from_name, from_email, to_addr, cc_addr, \
+                    subject, date, unread, has_attachments \
+             FROM messages WHERE thread_id = ?1 ORDER BY date ASC",
+        )?;
+        let mut messages = stmt
+            .query_map(params![thread_id], |r| {
+                Ok(Message {
+                    id: r.get(0)?,
+                    thread_id: r.get(1)?,
+                    account_id: r.get(2)?,
+                    from: Person::new(&r.get::<_, String>(3)?, &r.get::<_, String>(4)?),
+                    to: parse_people(r.get::<_, String>(5)?),
+                    cc: parse_people(r.get::<_, String>(6)?),
+                    subject: r.get(7)?,
+                    body_text: String::new(),
+                    body_html: None,
+                    date: r.get(8)?,
+                    unread: r.get::<_, i64>(9)? != 0,
+                    has_attachments: r.get::<_, i64>(10)? != 0,
+                    attachments: Vec::new(),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let mut by_message: std::collections::HashMap<String, Vec<Attachment>> =
+            std::collections::HashMap::new();
+        let mut attachment_stmt = conn.prepare(
+            "SELECT a.message_id, a.id, a.filename, a.mime, a.size \
+             FROM attachments a JOIN messages m ON m.id = a.message_id \
+             WHERE m.thread_id = ?1 ORDER BY a.rowid",
+        )?;
+        let rows = attachment_stmt.query_map(params![thread_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                Attachment {
+                    id: r.get(1)?,
+                    filename: r.get(2)?,
+                    mime: r.get(3)?,
+                    size: r.get(4)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (message_id, attachment) = row?;
+            by_message.entry(message_id).or_default().push(attachment);
+        }
+        for message in &mut messages {
+            message.attachments = by_message.remove(&message.id).unwrap_or_default();
+        }
+
+        Ok(Some(ThreadDetail { thread, messages }))
+    }
+
+    /// Bodies for the given message ids, used by the reader as messages scroll
+    /// into view.
+    pub fn message_bodies(&self, ids: &[String]) -> Result<Vec<MessageBody>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock();
+        let mut bodies = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(500) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let sql = format!(
+                "SELECT id, body_text, body_html FROM messages WHERE id IN ({placeholders})"
+            );
+            let mut stmt = conn.prepare(&sql)?;
+            let args = chunk.iter().map(|id| Value::Text(id.clone()));
+            let rows = stmt.query_map(params_from_iter(args), |r| {
+                Ok(MessageBody {
+                    id: r.get(0)?,
+                    body_text: r.get(1)?,
+                    body_html: r.get(2)?,
+                })
+            })?;
+            for row in rows {
+                bodies.push(row?);
+            }
+        }
+        Ok(bodies)
+    }
+
     pub fn search(&self, query: &str, limit: i64) -> Result<Vec<SearchHit>> {
         let parsed = parse_search(query);
         if parsed.is_empty() {

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { mockInvoke } from "./mock";
 import type {
   Account,
+  MessageBody,
   Bootstrap,
   ContactMessage,
   NewAccountInput,
@@ -29,6 +30,10 @@ export const api = {
   bootstrap: () => call<Bootstrap>("bootstrap"),
   listThreads: (filter: ThreadFilter) => call<ThreadSummary[]>("list_threads", { filter }),
   getThread: (threadId: string) => call<ThreadDetail | null>("get_thread", { threadId }),
+  getThreadHeaders: (threadId: string) =>
+    call<ThreadDetail | null>("get_thread_headers", { threadId }),
+  getMessageBodies: (ids: string[]) =>
+    call<MessageBody[]>("get_message_bodies", { ids }),
   search: (query: string, limit = 60) => call<SearchHit[]>("search_mail", { query, limit }),
   setThreadRead: (threadId: string, read: boolean) =>
     call<null>("set_thread_read", { threadId, read }),

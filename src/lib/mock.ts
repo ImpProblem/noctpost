@@ -230,6 +230,33 @@ function getThread(threadId: string): ThreadDetail | null {
   return { thread: summary, messages: detail };
 }
 
+function getThreadHeaders(threadId: string): ThreadDetail | null {
+  const detail = getThread(threadId);
+  if (!detail) return null;
+  return {
+    ...detail,
+    messages: detail.messages.map((message) => ({
+      ...message,
+      bodyText: "",
+      bodyHtml: null,
+      bodyLoaded: false,
+    })),
+  };
+}
+
+function getMessageBodies(ids: string[]) {
+  return ids
+    .map((id) => {
+      const message = messages.find((item) => item.id === id);
+      return message
+        ? { id, bodyText: message.bodyText, bodyHtml: message.bodyHtml ?? null }
+        : null;
+    })
+    .filter((item): item is { id: string; bodyText: string; bodyHtml: string | null } =>
+      Boolean(item),
+    );
+}
+
 function listContactMessages(
   email: string,
   direction: string,
@@ -321,6 +348,12 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       break;
     case "get_thread":
       result = getThread(a.threadId as string);
+      break;
+    case "get_thread_headers":
+      result = getThreadHeaders(a.threadId as string);
+      break;
+    case "get_message_bodies":
+      result = getMessageBodies(a.ids as string[]);
       break;
     case "search_mail":
       result = search(a.query as string, (a.limit as number) ?? 60);

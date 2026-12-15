@@ -297,6 +297,22 @@ async fn get_thread(
 }
 
 #[tauri::command]
+async fn get_thread_headers(
+    state: State<'_, AppState>,
+    thread_id: String,
+) -> Result<Option<ThreadDetail>, String> {
+    state.store.get_thread_headers(&thread_id).map_err(err)
+}
+
+#[tauri::command]
+async fn get_message_bodies(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<noct_core::MessageBody>, String> {
+    state.store.message_bodies(&ids).map_err(err)
+}
+
+#[tauri::command]
 async fn search_mail(
     state: State<'_, AppState>,
     query: String,
@@ -1398,6 +1414,8 @@ pub fn run() {
             bootstrap,
             list_threads,
             get_thread,
+            get_thread_headers,
+            get_message_bodies,
             search_mail,
             set_thread_read,
             set_threads_read,
