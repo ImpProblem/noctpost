@@ -4,6 +4,7 @@ import { checkForUpdate, downloadUpdate, installDownloaded } from "../lib/update
 import { loadSignature } from "../lib/signature";
 import { openExternal } from "../lib/open";
 import { parseUnsubscribe } from "../lib/unsubscribe";
+import { extractVerificationCode } from "../lib/otp";
 import {
   formatSnooze,
   forwardBlock,
@@ -165,6 +166,9 @@ interface MailState {
   setNotifications: (enabled: boolean) => void;
   soundEnabled: boolean;
   setSound: (enabled: boolean) => void;
+  /** Copy one-time codes from fresh verification mail to the clipboard. */
+  autoCopyCodes: boolean;
+  setAutoCopyCodes: (enabled: boolean) => void;
   backgroundEnabled: boolean;
   setBackground: (enabled: boolean) => void;
   /** Background mail check interval in minutes; 0 = manual only. */
@@ -257,6 +261,12 @@ let undoStack: UndoEntry[] = [];
 let undoSeq = 0;
 let contactsSeq = 0;
 let composeSeq = 0;
+
+/// Last seen timestamp per thread and a promise chain so a code scan never
+/// interleaves with another scan or overwrites a newer code with an older one.
+const seenThreadTimes = new Map<string, number>();
+let codeScanChain: Promise<void> = Promise.resolve();
+let lastCopiedCode: { code: string; at: number } | null = null;
 
 let draftDebounce: number | undefined;
 let pendingDraft: ComposerDraft | null | undefined;
@@ -496,6 +506,14 @@ function loadSound(): boolean {
   }
 }
 
+function loadAutoCopyCodes(): boolean {
+  try {
+    return localStorage.getItem("noct.copyCodes") !== "off";
+  } catch {
+    return true;
+  }
+}
+
 function loadBackground(): boolean {
   try {
     const raw = localStorage.getItem("noct.background");
@@ -717,6 +735,75 @@ export const useMail = create<MailState>((set, get) => {
     get().pushToastAction(text, "Отменить", () => void undoEntry(entry), remaining);
   };
 
+  const scanVerificationCodes = () => {
+    codeScanChain = codeScanChain
+      .then(async () => {
+        let threads: ThreadSummary[];
+        try {
+          // Look across all folders so a code arriving while the user is in
+          // Archive or another account view is still picked up.
+          threads = await api.listThreads({
+            accountId: null,
+            view: "all",
+            unreadOnly: false,
+            starredOnly: false,
+            hideArchived: false,
+            limit: 40,
+            offset: 0,
+          });
+        } catch {
+          return;
+        }
+        const now = Date.now();
+        const fresh: ThreadSummary[] = [];
+        for (const thread of threads) {
+          const previous = seenThreadTimes.get(thread.id);
+          seenThreadTimes.set(thread.id, Math.max(previous ?? 0, thread.lastMessageAt));
+          if (!get().autoCopyCodes || !thread.unread || thread.trashed) continue;
+          if (["sent", "drafts", "spam", "trash"].includes(thread.folderKind)) continue;
+          const isNew = previous === undefined || thread.lastMessageAt > previous;
+          if (!isNew) continue;
+          if (now - thread.lastMessageAt > 10 * 60_000) continue;
+          fresh.push(thread);
+        }
+        fresh.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+
+        for (const thread of fresh) {
+          try {
+            const detail = await api.getThreadHeaders(thread.id);
+            if (!detail || detail.messages.length === 0) continue;
+            const newest = detail.messages.reduce((latest, message) =>
+              message.date > latest.date ? message : latest,
+            );
+            const bodies = await api.getMessageBodies([newest.id]);
+            const body = bodies.find((item) => item.id === newest.id);
+            if (!body) continue;
+            const code = extractVerificationCode({
+              subject: newest.subject,
+              text: body.bodyText,
+              html: body.bodyHtml,
+            });
+            if (!code) continue;
+            const copiedAt = Date.now();
+            if (
+              lastCopiedCode &&
+              lastCopiedCode.code === code &&
+              copiedAt - lastCopiedCode.at < 60_000
+            ) {
+              break;
+            }
+            await api.copyToClipboard(code);
+            lastCopiedCode = { code, at: copiedAt };
+            get().pushToast(`Код ${code} скопирован`);
+            break;
+          } catch {
+            // Clipboard or body fetch can fail transiently; try next mail.
+          }
+        }
+      })
+      .catch(() => undefined);
+  };
+
   const selectSingle = async (id: string) => {
     set({ selection: [], selectionAnchor: id });
     await get().select(id);
@@ -775,6 +862,7 @@ export const useMail = create<MailState>((set, get) => {
       }
     })(),
     soundEnabled: loadSound(),
+    autoCopyCodes: loadAutoCopyCodes(),
     backgroundEnabled: loadBackground(),
     syncMinutes: loadSyncMinutes(),
     undoSeconds: loadUndoSeconds(),
@@ -814,6 +902,7 @@ export const useMail = create<MailState>((set, get) => {
       // Do not auto-open the first thread: selecting marks it read, and doing
       // that on launch would silently eat the unread badge of fresh mail.
       if (savedTabs.active) await get().select(savedTabs.active);
+      scanVerificationCodes();
       if (boot.accounts.some((a) => (a.imapHost || a.provider === "gmail") && a.lastSyncAt === 0))
         void get().sync();
       void get().checkUpdate(true);
@@ -828,6 +917,7 @@ export const useMail = create<MailState>((set, get) => {
         accountViews: boot.accountViews,
       });
       await loadThreads();
+      scanVerificationCodes();
     },
 
     sync: async () => {
@@ -1010,6 +1100,15 @@ export const useMail = create<MailState>((set, get) => {
       set({ backgroundEnabled: enabled });
       try {
         localStorage.setItem("noct.background", enabled ? "on" : "off");
+      } catch {
+        // ignore
+      }
+    },
+
+    setAutoCopyCodes: (enabled) => {
+      set({ autoCopyCodes: enabled });
+      try {
+        localStorage.setItem("noct.copyCodes", enabled ? "on" : "off");
       } catch {
         // ignore
       }

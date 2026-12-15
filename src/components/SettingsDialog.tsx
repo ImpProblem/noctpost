@@ -62,6 +62,8 @@ export function SettingsDialog() {
   const setNotifications = useMail((s) => s.setNotifications);
   const soundEnabled = useMail((s) => s.soundEnabled);
   const setSound = useMail((s) => s.setSound);
+  const autoCopyCodes = useMail((s) => s.autoCopyCodes);
+  const setAutoCopyCodes = useMail((s) => s.setAutoCopyCodes);
   const backgroundEnabled = useMail((s) => s.backgroundEnabled);
   const setBackground = useMail((s) => s.setBackground);
   const syncMinutes = useMail((s) => s.syncMinutes);
@@ -407,6 +409,28 @@ export function SettingsDialog() {
                   className={`toggle${soundEnabled ? " on" : ""}`}
                   data-tip={soundEnabled ? "Выключить звук" : "Включить звук"}
                   onClick={() => setSound(!soundEnabled)}
+                >
+                  <span className="toggle-track">
+                    <span className="toggle-knob" />
+                  </span>
+                </button>
+              </div>
+
+              <div className="settings-account">
+                <div className="settings-account-text">
+                  <div className="settings-account-name">Копировать коды подтверждения</div>
+                  <div className="settings-account-email">
+                    Код из свежего письма сразу попадает в буфер обмена
+                  </div>
+                </div>
+                <button
+                  className={`toggle${autoCopyCodes ? " on" : ""}`}
+                  data-tip={
+                    autoCopyCodes
+                      ? "Выключить автокопирование кодов"
+                      : "Включить автокопирование кодов"
+                  }
+                  onClick={() => setAutoCopyCodes(!autoCopyCodes)}
                 >
                   <span className="toggle-track">
                     <span className="toggle-knob" />

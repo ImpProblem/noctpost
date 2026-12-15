@@ -108,4 +108,5 @@ export const api = {
     call<null>("delete_draft", { accountId, draftId }),
   unsubscribeOneClick: (url: string) =>
     call<null>("unsubscribe_one_click", { url }),
+  copyToClipboard: (text: string) => call<null>("copy_to_clipboard", { text }),
 };

@@ -636,6 +636,10 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case "unsubscribe_one_click":
       result = null;
       break;
+    case "copy_to_clipboard":
+      (globalThis as { __noctCopied?: string }).__noctCopied = a.text as string;
+      result = null;
+      break;
     case "import_dev_secrets":
       result = 0;
       break;

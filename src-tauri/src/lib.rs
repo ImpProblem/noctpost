@@ -691,6 +691,58 @@ async fn set_sync_interval(state: State<'_, AppState>, seconds: u64) -> Result<(
     Ok(())
 }
 
+/// Puts a verification code into the system clipboard without requiring a JS
+/// user gesture (WKWebView blocks navigator.clipboard for background writes).
+#[tauri::command]
+async fn copy_to_clipboard(text: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        use anyhow::Context as _;
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        #[cfg(target_os = "macos")]
+        let mut command = Command::new("/usr/bin/pbcopy");
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "clip"]);
+            c
+        };
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let mut command = {
+            let mut c = Command::new("sh");
+            c.args([
+                "-c",
+                "if command -v wl-copy >/dev/null 2>&1; then wl-copy; elif command -v xclip >/dev/null 2>&1; then xclip -selection clipboard; elif command -v xsel >/dev/null 2>&1; then xsel --clipboard --input; else exit 127; fi",
+            ]);
+            c
+        };
+
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("буфер обмена недоступен")?;
+        {
+            let stdin = child
+                .stdin
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("буфер обмена недоступен"))?;
+            stdin.write_all(text.as_bytes())?;
+        }
+        drop(child.stdin.take());
+        let status = child.wait()?;
+        if !status.success() {
+            anyhow::bail!("не удалось записать в буфер обмена");
+        }
+        Ok(())
+    })
+    .await
+    .map_err(err)?
+    .map_err(err)
+}
+
 /// RFC 8058 one-click unsubscribe: the sender's endpoint expects a form POST
 /// with `List-Unsubscribe=One-Click`; a browser cannot send it cross-origin.
 #[tauri::command]
@@ -1470,6 +1522,7 @@ pub fn run() {
             restart_app,
             install_update_now,
             open_external,
+            copy_to_clipboard,
             unsubscribe_one_click,
             set_sync_interval,
             send_message,
