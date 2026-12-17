@@ -491,8 +491,6 @@ export function ThreadList() {
           >
             Избранные
           </button>
-          <div className="filter-spacer" />
-          <kbd>J K</kbd>
         </div>
       )}
 
