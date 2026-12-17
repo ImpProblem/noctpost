@@ -126,6 +126,24 @@ function buildDocument(html: string, allowImages: boolean, nonce: string): strin
       window.parent.postMessage({ __noctLink: url }, "*");
     }, true);
 
+    // Keyboard shortcuts must keep working while focus is inside the email
+    // frame (otherwise pressing E after scrolling/selecting mail text needs a
+    // second click on the list first).
+    document.addEventListener("keydown", function (event) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      var target = event.target;
+      if (target && target.closest) {
+        if (target.closest("input, textarea, select, [contenteditable='true']")) return;
+      }
+      var code = event.code || "";
+      if (!/^(KeyE|KeyJ|KeyK|KeyS|KeyU|KeyL|KeyC|KeyR|KeyA|KeyF|Slash|Escape)$/.test(code)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      window.parent.postMessage({
+        __noctKey: { code: code, key: event.key || code, shiftKey: !!event.shiftKey }
+      }, "*");
+    }, true);
+
     function fallbackImage(img) {
       if (!img || img.tagName !== "IMG") return;
       var w = parseInt(img.getAttribute("width") || "0", 10);
@@ -288,7 +306,23 @@ export const HtmlBody = memo(function HtmlBody({
     // here keeps the sandbox in charge of the email HTML itself.
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame.contentWindow) return;
-      const payload = event.data as { __noctLink?: unknown } | null;
+      const payload = event.data as {
+        __noctLink?: unknown;
+        __noctKey?: { code?: unknown; key?: unknown; shiftKey?: unknown } | null;
+      } | null;
+      const key = payload?.__noctKey;
+      if (key && typeof key.code === "string") {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            code: key.code,
+            key: typeof key.key === "string" ? key.key : key.code,
+            shiftKey: Boolean(key.shiftKey),
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        return;
+      }
       const url = typeof payload?.__noctLink === "string" ? payload.__noctLink : "";
       if (/^(https?:|mailto:|tel:)/i.test(url)) void openExternal(url);
     };

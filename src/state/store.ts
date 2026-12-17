@@ -17,6 +17,7 @@ import type {
   AccountViewCount,
   Folder,
   Message,
+  MessageBody,
   NewRule,
   PersonSuggestion,
   Rule,
@@ -169,6 +170,8 @@ interface MailState {
   /** Copy one-time codes from fresh verification mail to the clipboard. */
   autoCopyCodes: boolean;
   setAutoCopyCodes: (enabled: boolean) => void;
+  /** Messages whose one-click unsubscribe already succeeded. */
+  unsubscribedIds: string[];
   backgroundEnabled: boolean;
   setBackground: (enabled: boolean) => void;
   /** Background mail check interval in minutes; 0 = manual only. */
@@ -241,6 +244,9 @@ const ROW_ACTIONS_KEY = "noct.rowActions";
 const SWIPE_LEFT_KEY = "noct.swipeLeft";
 const SWIPE_RIGHT_KEY = "noct.swipeRight";
 const TABS_KEY = "noct.tabs";
+const UNSUBSCRIBED_KEY = "noct.unsubscribed";
+const detailCache = new Map<string, ThreadDetail>();
+const detailPrefetching = new Set<string>();
 
 type UndoKind = "archive" | "trash" | "read" | "star" | "selection";
 
@@ -350,22 +356,22 @@ function enqueueMessageBodies(ids: string[]) {
         const map = new Map(bodies.map((body) => [body.id, body]));
         useMail.setState((state) => {
           if (!state.detail) return {};
-          return {
-            detail: {
-              ...state.detail,
-              messages: state.detail.messages.map((message) => {
-                const body = map.get(message.id);
-                return body
-                  ? {
-                      ...message,
-                      bodyText: body.bodyText,
-                      bodyHtml: body.bodyHtml,
-                      bodyLoaded: true,
-                    }
-                  : message;
-              }),
-            },
+          const detail = {
+            ...state.detail,
+            messages: state.detail.messages.map((message) => {
+              const body = map.get(message.id);
+              return body
+                ? {
+                    ...message,
+                    bodyText: body.bodyText,
+                    bodyHtml: body.bodyHtml,
+                    bodyLoaded: true,
+                  }
+                : message;
+            }),
           };
+          detailCache.set(detail.thread.id, detail);
+          return { detail };
         });
       } catch {
         // Leave the placeholder in place; reopening the thread retries.
@@ -514,6 +520,25 @@ function loadAutoCopyCodes(): boolean {
   }
 }
 
+function loadUnsubscribedIds(): string[] {
+  try {
+    const raw = localStorage.getItem(UNSUBSCRIBED_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((value): value is string => typeof value === "string");
+  } catch {
+    return [];
+  }
+}
+
+function persistUnsubscribedIds(ids: string[]) {
+  try {
+    localStorage.setItem(UNSUBSCRIBED_KEY, JSON.stringify(ids.slice(-500)));
+  } catch {
+    // private mode, ignore
+  }
+}
+
 function loadBackground(): boolean {
   try {
     const raw = localStorage.getItem("noct.background");
@@ -645,6 +670,16 @@ export const useMail = create<MailState>((set, get) => {
 
   const loadThreads = async () => {
     const threads = await api.listThreads(currentFilter());
+    for (const thread of threads) {
+      const cached = detailCache.get(thread.id);
+      if (
+        cached &&
+        (cached.thread.lastMessageAt !== thread.lastMessageAt ||
+          cached.thread.trashed !== thread.trashed)
+      ) {
+        detailCache.delete(thread.id);
+      }
+    }
     set({ threads, ...pruneSelection(threads) });
     return threads;
   };
@@ -804,6 +839,84 @@ export const useMail = create<MailState>((set, get) => {
       .catch(() => undefined);
   };
 
+  const rememberDetail = (detail: ThreadDetail) => {
+    detailCache.set(detail.thread.id, detail);
+    if (detailCache.size > 40) {
+      const oldest = detailCache.keys().next().value as string | undefined;
+      if (oldest) detailCache.delete(oldest);
+    }
+  };
+
+  const attachBodies = (detail: ThreadDetail, bodies: MessageBody[]): ThreadDetail => {
+    const map = new Map(bodies.map((body) => [body.id, body]));
+    return {
+      ...detail,
+      messages: detail.messages.map((message) => {
+        const body = map.get(message.id);
+        return body
+          ? {
+              ...message,
+              bodyText: body.bodyText,
+              bodyHtml: body.bodyHtml,
+              bodyLoaded: true,
+            }
+          : message;
+      }),
+    };
+  };
+
+  const fetchThreadDetail = async (
+    id: string,
+    withBodies: boolean,
+  ): Promise<ThreadDetail | null> => {
+    const summary = get().threads.find((thread) => thread.id === id);
+    // A single IPC for short conversations: no header → body round trip.
+    if (withBodies && (summary?.messageCount ?? 0) > 0 && summary!.messageCount <= 3) {
+      const full = await api.getThread(id);
+      if (!full) return null;
+      const ready: ThreadDetail = {
+        ...full,
+        messages: full.messages.map((message) => ({ ...message, bodyLoaded: true })),
+      };
+      rememberDetail(ready);
+      return ready;
+    }
+    const headers = await api.getThreadHeaders(id);
+    if (!headers) return null;
+    const base: ThreadDetail = {
+      ...headers,
+      messages: headers.messages.map((message) => ({ ...message, bodyLoaded: false })),
+    };
+    if (withBodies && base.messages.length <= 3) {
+      const bodies = await api.getMessageBodies(base.messages.map((message) => message.id));
+      const ready = attachBodies(base, bodies);
+      rememberDetail(ready);
+      return ready;
+    }
+    rememberDetail(base);
+    return base;
+  };
+
+  const prefetchNeighbours = (id: string) => {
+    const threads = get().threads;
+    const index = threads.findIndex((thread) => thread.id === id);
+    if (index < 0) return;
+    for (const nextIndex of [index + 1, index - 1]) {
+      const target = threads[nextIndex];
+      if (!target || detailCache.has(target.id) || detailPrefetching.has(target.id)) continue;
+      detailPrefetching.add(target.id);
+      window.setTimeout(() => {
+        if (detailCache.has(target.id)) {
+          detailPrefetching.delete(target.id);
+          return;
+        }
+        void fetchThreadDetail(target.id, true)
+          .catch(() => undefined)
+          .finally(() => detailPrefetching.delete(target.id));
+      }, 80);
+    }
+  };
+
   const selectSingle = async (id: string) => {
     set({ selection: [], selectionAnchor: id });
     await get().select(id);
@@ -863,6 +976,7 @@ export const useMail = create<MailState>((set, get) => {
     })(),
     soundEnabled: loadSound(),
     autoCopyCodes: loadAutoCopyCodes(),
+    unsubscribedIds: loadUnsubscribedIds(),
     backgroundEnabled: loadBackground(),
     syncMinutes: loadSyncMinutes(),
     undoSeconds: loadUndoSeconds(),
@@ -1646,32 +1760,29 @@ export const useMail = create<MailState>((set, get) => {
       for (const tab of tabs) {
         titles[tab] = tab === id ? title : (state.tabTitles[tab] ?? "Письмо");
       }
+      const cached = detailCache.get(id);
       set({
         openTabs: tabs,
         tabTitles: titles,
         selectedId: id,
-        detailLoading: true,
+        detailLoading: !cached,
+        ...(cached ? { detail: cached } : {}),
       });
-      const detail = await api.getThreadHeaders(id);
+      const detail = cached ?? (await fetchThreadDetail(id, true));
       if (get().selectedId !== id) return;
-      set({
-        detail: detail
-          ? {
-              ...detail,
-              messages: detail.messages.map((message) => ({
-                ...message,
-                bodyLoaded: false,
-              })),
-            }
-          : detail,
-        detailLoading: false,
-        tabTitles: detail
-          ? { ...get().tabTitles, [id]: detail.thread.subject || "Письмо" }
-          : get().tabTitles,
-      });
+      if (!cached) {
+        set({
+          detail,
+          detailLoading: false,
+          tabTitles: detail
+            ? { ...get().tabTitles, [id]: detail.thread.subject || "Письмо" }
+            : get().tabTitles,
+        });
+      }
 
       if (detail?.thread.unread) {
-        await api.setThreadRead(id, true);
+        // Optimistic: show the thread as read immediately, mirror the flag to
+        // the server in the background so switching stays instant.
         set((s) => ({
           threads: s.threads.map((t) => (t.id === id ? { ...t, unread: false } : t)),
           detail:
@@ -1682,6 +1793,9 @@ export const useMail = create<MailState>((set, get) => {
                 }
               : s.detail,
         }));
+        const updated = get().detail;
+        if (updated?.thread.id === id) rememberDetail(updated);
+        void api.setThreadRead(id, true).catch(() => undefined);
         // Rapidly opening unread messages should not run the full counter
         // aggregation for each one; one refresh half a second later is enough.
         if (readRefreshTimer === undefined) {
@@ -1699,6 +1813,7 @@ export const useMail = create<MailState>((set, get) => {
           }, 700);
         }
       }
+      prefetchNeighbours(id);
     },
 
     openTab: async (id) => {
@@ -1952,6 +2067,8 @@ export const useMail = create<MailState>((set, get) => {
               }
             : s.detail,
       }));
+      const updatedDetail = get().detail;
+      if (updatedDetail?.thread.id === id) rememberDetail(updatedDetail);
       const boot = await api.bootstrap();
       set({ folders: boot.folders, accounts: boot.accounts });
       const undo = pushUndo("read", [id], { [id]: thread.unread });
@@ -1990,13 +2107,16 @@ export const useMail = create<MailState>((set, get) => {
         [id]: { archived: threadArchived(current), trashed: current?.trashed ?? false },
       };
       set({ archivingIds: [id] });
-      await new Promise((resolve) => window.setTimeout(resolve, archiveDelay()));
+      const animation = new Promise<void>((resolve) =>
+        window.setTimeout(resolve, archiveDelay()),
+      );
       try {
-        await api.moveThread(id, "archive");
+        await Promise.all([animation, api.moveThread(id, "archive")]);
       } catch (error) {
         set({ archivingIds: [] });
         throw error;
       }
+      detailCache.delete(id);
       set({ selection: [], selectionAnchor: null });
       await get().reload();
       set({ archivingIds: [] });
@@ -2019,6 +2139,7 @@ export const useMail = create<MailState>((set, get) => {
         [id]: { archived: threadArchived(current), trashed: current?.trashed ?? false },
       };
       await api.moveThread(id, "inbox");
+      detailCache.delete(id);
       set({ selection: [], selectionAnchor: null });
       await get().reload();
       if (get().openTabs.includes(id)) {
@@ -2041,6 +2162,9 @@ export const useMail = create<MailState>((set, get) => {
       if (info.oneClick) {
         try {
           await api.unsubscribeOneClick(info.oneClick);
+          const next = Array.from(new Set([...get().unsubscribedIds, message.id])).slice(-500);
+          set({ unsubscribedIds: next });
+          persistUnsubscribedIds(next);
           get().pushToast("Вы отписались от рассылки");
         } catch (error) {
           get().pushToast(`Не удалось отписаться: ${String(error)}`);

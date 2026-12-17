@@ -1375,6 +1375,19 @@ body.resizing iframe {
   margin-left: auto;
 }
 
+.chip.unsubscribed-chip {
+  margin-left: auto;
+  color: var(--text-4);
+  border-color: var(--border);
+  background: transparent;
+  cursor: default;
+}
+
+.chip.unsubscribed-chip:hover {
+  background: transparent;
+  color: var(--text-4);
+}
+
 .chip.danger {
   color: #ff8b8b;
 }

@@ -13,6 +13,7 @@ export function MessageBody({ message }: { message: Message }) {
   const trustSender = useMail((s) => s.trustSender);
   const untrustSender = useMail((s) => s.untrustSender);
   const unsubscribeFrom = useMail((s) => s.unsubscribeFrom);
+  const unsubscribed = useMail((s) => s.unsubscribedIds.includes(message.id));
   const [asText, setAsText] = useState(false);
   const [images, setImages] = useState(trusted);
 
@@ -26,27 +27,38 @@ export function MessageBody({ message }: { message: Message }) {
     message.listUnsubscribePost,
   );
 
+  const unsubscribeBar = (unsubscribed || unsubscribe) && (
+    <div className="html-bar">
+      {unsubscribed ? (
+        <span className="chip unsubscribed-chip" data-tip="Вы отписались от этой рассылки">
+          <Icon name="check" size={11} />
+          Отписались
+        </span>
+      ) : (
+        unsubscribe && (
+          <button
+            className="chip unsubscribe-chip"
+            data-tip={
+              unsubscribe.oneClick
+                ? "Отписаться в один клик"
+                : unsubscribe.mailto
+                  ? "Открыть письмо для отписки"
+                  : "Открыть страницу отписки в браузере"
+            }
+            onClick={() => void unsubscribeFrom(message)}
+          >
+            <Icon name="x" size={11} />
+            Отписаться
+          </button>
+        )
+      )}
+    </div>
+  );
+
   if (!html) {
     return (
       <div className="msg-body-slot">
-        {unsubscribe && (
-          <div className="html-bar">
-            <button
-              className="chip unsubscribe-chip"
-              data-tip={
-                unsubscribe.oneClick
-                  ? "Отписаться в один клик"
-                  : unsubscribe.mailto
-                    ? "Открыть письмо для отписки"
-                    : "Открыть страницу отписки в браузере"
-              }
-              onClick={() => void unsubscribeFrom(message)}
-            >
-              <Icon name="x" size={11} />
-              Отписаться
-            </button>
-          </div>
-        )}
+        {unsubscribeBar}
         <div className="msg-body">{message.bodyText}</div>
       </div>
     );
@@ -97,21 +109,28 @@ export function MessageBody({ message }: { message: Message }) {
             <Icon name="x" size={10} />
           </button>
         )}
-        {unsubscribe && (
-          <button
-            className="chip unsubscribe-chip"
-            data-tip={
-              unsubscribe.oneClick
-                ? "Отписаться в один клик"
-                : unsubscribe.mailto
-                  ? "Открыть письмо для отписки"
-                  : "Открыть страницу отписки в браузере"
-            }
-            onClick={() => void unsubscribeFrom(message)}
-          >
-            <Icon name="x" size={11} />
-            Отписаться
-          </button>
+        {unsubscribed ? (
+          <span className="chip unsubscribed-chip" data-tip="Вы отписались от этой рассылки">
+            <Icon name="check" size={11} />
+            Отписались
+          </span>
+        ) : (
+          unsubscribe && (
+            <button
+              className="chip unsubscribe-chip"
+              data-tip={
+                unsubscribe.oneClick
+                  ? "Отписаться в один клик"
+                  : unsubscribe.mailto
+                    ? "Открыть письмо для отписки"
+                    : "Открыть страницу отписки в браузере"
+              }
+              onClick={() => void unsubscribeFrom(message)}
+            >
+              <Icon name="x" size={11} />
+              Отписаться
+            </button>
+          )
         )}
       </div>
 
