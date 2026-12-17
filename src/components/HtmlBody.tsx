@@ -25,6 +25,24 @@ const STYLES = `
   pre, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
   pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
   h1, h2, h3 { font-size: 16px; line-height: 1.3; margin: 12px 0 6px; }
+  .noct-img-fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 20px;
+    max-width: 100%;
+    padding: 3px 8px;
+    border: 1px solid rgba(110, 120, 135, 0.35);
+    border-radius: 8px;
+    background: rgba(110, 120, 135, 0.1);
+    color: inherit;
+    font: 11px/1.25 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+    text-align: center;
+    text-decoration: none;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+  }
 `;
 
 function buildDocument(html: string, allowImages: boolean, nonce: string): string {
@@ -48,6 +66,27 @@ function buildDocument(html: string, allowImages: boolean, nonce: string): strin
     // <html> or <body>; dropping the elements must not drop their colours.
     htmlStyle = parsed.documentElement?.getAttribute("style") ?? "";
     bodyStyle = parsed.body.getAttribute("style") ?? "";
+    // While remote images are blocked, replace them with readable alt-text
+    // chips instead of leaving WebKit's empty, invisible boxes (newsletter
+    // footers often put all social links into icon-only <img> tags).
+    if (!allowImages) {
+      for (const img of Array.from(parsed.body.querySelectorAll("img"))) {
+        const src = (img.getAttribute("src") || img.getAttribute("data-src") || "").trim();
+        if (!/^(https?:)?\/\//i.test(src)) continue;
+        const width = Number(img.getAttribute("width") || img.getAttribute("height") || 0);
+        const height = Number(img.getAttribute("height") || 0);
+        if ((width > 0 && width <= 2) || (height > 0 && height <= 2)) {
+          img.remove();
+          continue;
+        }
+        const alt = (img.getAttribute("alt") || "").trim();
+        const span = parsed.createElement("span");
+        span.className = "noct-img-fallback";
+        span.textContent = alt || "Картинка";
+        span.setAttribute("title", alt ? `Картинка: ${alt}` : "Картинка");
+        img.replaceWith(span);
+      }
+    }
     body = parsed.body.innerHTML;
   } catch {
     // Fall back to the raw markup; the iframe is sandboxed either way.
@@ -70,6 +109,42 @@ function buildDocument(html: string, allowImages: boolean, nonce: string): strin
       event.stopPropagation();
       window.parent.postMessage({ __noctLink: url }, "*");
     }, true);
+
+    function fallbackImage(img) {
+      if (!img || img.tagName !== "IMG") return;
+      var w = parseInt(img.getAttribute("width") || "0", 10);
+      var h = parseInt(img.getAttribute("height") || "0", 10);
+      if ((w > 0 && w <= 2) || (h > 0 && h <= 2)) {
+        img.style.display = "none";
+        return;
+      }
+      var alt = (img.getAttribute("alt") || "").trim();
+      var span = document.createElement("span");
+      span.className = "noct-img-fallback";
+      span.textContent = alt || "Картинка";
+      span.title = alt ? "Картинка: " + alt : "Картинка";
+      img.replaceWith(span);
+    }
+    document.addEventListener("error", function (event) {
+      var target = event.target;
+      if (target && target.tagName === "IMG") fallbackImage(target);
+    }, true);
+    window.addEventListener("load", function () {
+      var list = document.images;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].complete && list[i].naturalWidth === 0) fallbackImage(list[i]);
+      }
+    });
+    // Some image hosts just stall the TCP/TLS handshake instead of returning
+    // an error; don't leave those links blank forever.
+    setTimeout(function () {
+      var list = document.images;
+      for (var i = 0; i < list.length; i++) {
+        var img = list[i];
+        if (img.getAttribute("loading") === "lazy") continue;
+        if (!img.complete || img.naturalWidth === 0) fallbackImage(img);
+      }
+    }, 6000);
   </script>`;
   return `<!doctype html><html${htmlAttr}><head><base target="_blank">
     <meta http-equiv="Content-Security-Policy" content="${csp}">
