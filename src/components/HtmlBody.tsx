@@ -1,26 +1,34 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { openExternal } from "../lib/open";
 
-const STYLES = `
+function emailStyles(light: boolean): string {
+  const bg = light ? "#ffffff" : "#0b0d11";
+  const scheme = light ? "light" : "dark";
+  const text = light ? "#1a1d21" : "#d3d8e0";
+  const link = light ? "#1f5fd0" : "#c4b5fd";
+  const linkLine = light ? "rgba(31,95,208,.3)" : "rgba(167,139,250,.35)";
+  const quoteBorder = light ? "#d3d8e0" : "#2a2f37";
+  const quoteText = light ? "#4b5563" : "#a2aab7";
+  return `
   * { box-sizing: border-box; }
-  /* Email HTML assumes the browser default: black text on white. Overriding
-     those defaults with the app's dark palette made uncoloured (or mistyped
-     like \`color: #fffff\`) text pale on white newsletter cards. The email's
-     own body/style colours still win because they come later or inline. */
-  html, body { margin: 0; padding: 0; background: #ffffff; color-scheme: light; max-width: 100%; overflow: hidden; }
+  /* Email HTML assumes the browser default: black text on white. Newsletters
+     with a light container get that default; plain replies and dark letters
+     without any background keep the app's dark reading theme. The email's own
+     body/style colours still win because they come later or inline. */
+  html, body { margin: 0; padding: 0; background: ${bg}; color-scheme: ${scheme}; max-width: 100%; overflow: hidden; }
   body {
-    color: #1a1d21;
+    color: ${text};
     font: 14px/1.62 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
     overflow-wrap: break-word;
   }
   div { max-width: 100%; }
-  a { color: #1f5fd0; text-decoration: none; border-bottom: 1px solid rgba(31,95,208,.3); }
+  a { color: ${link}; text-decoration: none; border-bottom: 1px solid ${linkLine}; }
   img, video { max-width: 100%; height: auto; }
   table { max-width: 100%; border-collapse: collapse; }
   td, th { overflow-wrap: break-word; }
   blockquote {
     margin: 8px 0; padding-left: 10px;
-    border-left: 2px solid #d3d8e0; color: #4b5563;
+    border-left: 2px solid ${quoteBorder}; color: ${quoteText};
   }
   pre, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; }
   pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -33,9 +41,9 @@ const STYLES = `
     min-height: 20px;
     max-width: 100%;
     padding: 3px 8px;
-    border: 1px solid rgba(110, 120, 135, 0.35);
+    border: 1px solid rgba(128, 138, 150, 0.4);
     border-radius: 8px;
-    background: rgba(110, 120, 135, 0.1);
+    background: rgba(128, 138, 150, 0.14);
     color: inherit;
     font: 11px/1.25 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
     text-align: center;
@@ -44,6 +52,14 @@ const STYLES = `
     overflow-wrap: anywhere;
   }
 `;
+}
+
+/** Does the email markup itself ask for a light page/container background? */
+function hasLightBackground(html: string): boolean {
+  return /(?:bgcolor\s*=\s*["']?\s*(?:#fff(?:fff)?|white)\b|background(?:-color)?\s*:\s*(?:#fff(?:fff)?\b|white\b|#[fF][0-9a-fA-F]{2,5}\b|rgb\(\s*2[3-5]\d\s*,\s*2[3-5]\d\s*,\s*2[3-5]\d\s*\)))/i.test(
+    html,
+  );
+}
 
 function buildDocument(html: string, allowImages: boolean, nonce: string): string {
   // No scripts, ever. Remote images only when the user opts in.
@@ -146,9 +162,10 @@ function buildDocument(html: string, allowImages: boolean, nonce: string): strin
       }
     }, 6000);
   </script>`;
+  const styles = emailStyles(hasLightBackground(html));
   return `<!doctype html><html${htmlAttr}><head><base target="_blank">
     <meta http-equiv="Content-Security-Policy" content="${csp}">
-    <style>${STYLES}</style>${head}</head><body${bodyAttr}>${body}${bridge}</body></html>`;
+    <style>${styles}</style>${head}</head><body${bodyAttr}>${body}${bridge}</body></html>`;
 }
 
 /**
