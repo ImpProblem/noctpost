@@ -90,7 +90,7 @@
 
 ## M9 — выпуск
 
-- Подпись и нотаризация macOS, подпись Windows, AppImage/deb/rpm.
+- Подпись сделана (Apple Development/Windows-сертификат Tauri); нотаризация macOS требует Apple Developer Program: Developer ID Application + APPLE_ID/APPLE_PASSWORD/APPLE_TEAM_ID (или App Store Connect API key). AppImage/deb/rpm собираются.
 - Автообновление с каналом preview.
 - Импорт из Thunderbird / Apple Mail / mbox.
 - Бэкап и восстановление локальной базы.
@@ -101,7 +101,8 @@
 - [x] Gmail: опрос каждые 15 секунд, кэш OAuth-токенов в памяти (Keychain не читается на каждом тике), backoff и тост при ошибке фонового синка.
 - [x] Архив: возврат в инбокс, новое письмо в архивном треде, синхронизация меток Gmail.
 - [x] Автопик кодов подтверждения в буфер, «Отписались» после one-click, горячие клавиши из iframe письма, кэш/префетч тредов.
-- [x] CI: последовательная матрица релизов, macOS-джобы при недоступности раннера перезапускаются.
+- [x] Дешёвый `account_stamp`: таблица `account_stamps` + SQLite-триггеры на изменения `messages`/`threads`, watcher не сканирует всю базу.
+- [x] CI: последовательная матрица релизов; macOS-джиобы при недоступности раннера перезапускаются вручную.
 
 ## Порядок работ
 

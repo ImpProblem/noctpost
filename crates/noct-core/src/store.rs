@@ -132,6 +132,11 @@ CREATE TABLE IF NOT EXISTS folder_sync (
     last_uid     INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS account_stamps (
+    account_id TEXT PRIMARY KEY,
+    stamp      INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
     message_id UNINDEXED,
     thread_id UNINDEXED,
@@ -163,6 +168,68 @@ BEGIN
     DELETE FROM messages_fts WHERE message_id = old.id;
     INSERT INTO messages_fts(message_id, thread_id, subject, body, sender)
     VALUES (new.id, new.thread_id, new.subject, new.body_text, new.from_name || ' ' || new.from_email);
+END;
+
+-- Cheap account-change fingerprint for background watchers: any visible mail
+-- change bumps just that account's stamp instead of scanning every message.
+CREATE TRIGGER IF NOT EXISTS account_stamps_messages_ai AFTER INSERT ON messages BEGIN
+    INSERT INTO account_stamps(account_id, stamp) VALUES (new.account_id, 1)
+    ON CONFLICT(account_id) DO UPDATE SET stamp = stamp + 1;
+END;
+
+CREATE TRIGGER IF NOT EXISTS account_stamps_messages_ad AFTER DELETE ON messages BEGIN
+    INSERT INTO account_stamps(account_id, stamp) VALUES (old.account_id, 1)
+    ON CONFLICT(account_id) DO UPDATE SET stamp = stamp + 1;
+END;
+
+CREATE TRIGGER IF NOT EXISTS account_stamps_messages_au
+AFTER UPDATE OF account_id, thread_id, date, unread, has_attachments ON messages
+WHEN old.account_id IS NOT new.account_id
+  OR old.thread_id IS NOT new.thread_id
+  OR old.date IS NOT new.date
+  OR old.unread IS NOT new.unread
+  OR old.has_attachments IS NOT new.has_attachments
+BEGIN
+    INSERT INTO account_stamps(account_id, stamp) VALUES (old.account_id, 1)
+    ON CONFLICT(account_id) DO UPDATE SET stamp = stamp + 1;
+    INSERT INTO account_stamps(account_id, stamp) VALUES (new.account_id, 1)
+    ON CONFLICT(account_id) DO UPDATE SET stamp = stamp + 1
+    WHERE new.account_id IS NOT old.account_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS account_stamps_threads_ai AFTER INSERT ON threads BEGIN
+    INSERT INTO account_stamps(account_id, stamp) VALUES (new.account_id, 1)
+    ON CONFLICT(account_id) DO UPDATE SET stamp = stamp + 1;
+END;
+
+CREATE TRIGGER IF NOT EXISTS account_stamps_threads_ad AFTER DELETE ON threads BEGIN
+    INSERT INTO account_stamps(account_id, stamp) VALUES (old.account_id, 1)
+    ON CONFLICT(account_id) DO UPDATE SET stamp = stamp + 1;
+END;
+
+CREATE TRIGGER IF NOT EXISTS account_stamps_threads_au
+AFTER UPDATE OF account_id, folder_id, subject, snippet, participants, labels, last_message_at,
+    unread, starred, has_attachments, message_count, snoozed_until, archived, trashed ON threads
+WHEN old.account_id IS NOT new.account_id
+  OR old.folder_id IS NOT new.folder_id
+  OR old.subject IS NOT new.subject
+  OR old.snippet IS NOT new.snippet
+  OR old.participants IS NOT new.participants
+  OR old.labels IS NOT new.labels
+  OR old.last_message_at IS NOT new.last_message_at
+  OR old.unread IS NOT new.unread
+  OR old.starred IS NOT new.starred
+  OR old.has_attachments IS NOT new.has_attachments
+  OR old.message_count IS NOT new.message_count
+  OR old.snoozed_until IS NOT new.snoozed_until
+  OR old.archived IS NOT new.archived
+  OR old.trashed IS NOT new.trashed
+BEGIN
+    INSERT INTO account_stamps(account_id, stamp) VALUES (old.account_id, 1)
+    ON CONFLICT(account_id) DO UPDATE SET stamp = stamp + 1;
+    INSERT INTO account_stamps(account_id, stamp) VALUES (new.account_id, 1)
+    ON CONFLICT(account_id) DO UPDATE SET stamp = stamp + 1
+    WHERE new.account_id IS NOT old.account_id;
 END;
 "#;
 
@@ -955,6 +1022,7 @@ impl Store {
         conn.execute("DELETE FROM accounts WHERE id = ?1", params![account_id])?;
         conn.execute("DELETE FROM rules WHERE account_id = ?1", params![account_id])?;
         conn.execute("DELETE FROM draft_map WHERE account_id = ?1", params![account_id])?;
+        conn.execute("DELETE FROM account_stamps WHERE account_id = ?1", params![account_id])?;
         Ok(())
     }
 
@@ -1586,21 +1654,14 @@ impl Store {
     /// data does not trigger a full UI reload.
     pub fn account_stamp(&self, account_id: &str) -> Result<i64> {
         let conn = self.lock();
-        let stamp: i64 = conn.query_row(
-            "SELECT \
-               (SELECT COUNT(*) FROM messages WHERE account_id = ?1) * 1000003 \
-             + (SELECT COUNT(*) FROM threads WHERE account_id = ?1) * 10007 \
-             + COALESCE((SELECT SUM( \
-                   CASE WHEN unread THEN 2 ELSE 0 END \
-                 + CASE WHEN starred THEN 4 ELSE 0 END \
-                 + CASE WHEN archived THEN 8 ELSE 0 END \
-                 + CASE WHEN trashed THEN 16 ELSE 0 END \
-                 + CASE WHEN snoozed_until > 0 THEN 32 ELSE 0 END \
-                 + message_count * 64) FROM threads WHERE account_id = ?1), 0) \
-             + COALESCE((SELECT MAX(last_message_at) FROM threads WHERE account_id = ?1), 0)",
-            params![account_id],
-            |row| row.get(0),
-        )?;
+        let stamp: i64 = conn
+            .query_row(
+                "SELECT stamp FROM account_stamps WHERE account_id = ?1",
+                params![account_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
         Ok(stamp)
     }
 
@@ -3048,5 +3109,68 @@ mod tests {
         assert!(store.search("subject:_", 50).unwrap().is_empty());
         assert!(store.search("from:%", 50).unwrap().is_empty());
         assert!(store.search("to:%", 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn account_stamp_tracks_only_changed_account() {
+        use crate::model::NewAccount;
+        let store = Store::open_in_memory().unwrap();
+        let input = |name: &str, email: &str| NewAccount {
+            name: name.to_string(),
+            email: email.to_string(),
+            password: "secret".to_string(),
+            username: None,
+            imap_host: "imap.example.com".to_string(),
+            imap_port: 993,
+            imap_security: "tls".to_string(),
+            smtp_host: "smtp.example.com".to_string(),
+            smtp_port: 465,
+            smtp_security: "tls".to_string(),
+        };
+        let a1 = store.add_account(&input("One", "one@example.com")).unwrap();
+        let a2 = store.add_account(&input("Two", "two@example.com")).unwrap();
+        assert_eq!(store.account_stamp(&a1.id).unwrap(), 0);
+        let folder = store
+            .upsert_folder(&a1.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        let thread_id = store
+            .upsert_incoming(&IncomingMessage {
+                id: format!("{}:INBOX:1", a1.id),
+                account_id: a1.id.clone(),
+                folder_id: folder,
+                mailbox: "INBOX".to_string(),
+                uid: 1,
+                thread_key: "stamp-thread".to_string(),
+                subject: "Тема".to_string(),
+                from: Person::new("Анна", "anna@example.com"),
+                to: vec![],
+                cc: vec![],
+                body_text: "Текст".to_string(),
+                body_html: None,
+                date: 1_700_000_000_000,
+                unread: true,
+                has_attachments: false,
+                message_id_header: None,
+                remote_id: None,
+                attachments: vec![],
+                list_unsubscribe: None,
+                list_unsubscribe_post: None,
+            })
+            .unwrap();
+        let s1 = store.account_stamp(&a1.id).unwrap();
+        assert!(s1 > 0);
+        assert_eq!(store.account_stamp(&a2.id).unwrap(), 0);
+
+        // Repeated identical metadata update must not bump the stamp.
+        store.set_thread_starred(&thread_id, false).unwrap();
+        assert_eq!(store.account_stamp(&a1.id).unwrap(), s1);
+
+        store.set_thread_read(&thread_id, true).unwrap();
+        let s2 = store.account_stamp(&a1.id).unwrap();
+        assert!(s2 > s1);
+        assert_eq!(store.account_stamp(&a2.id).unwrap(), 0);
+
+        store.move_threads(&[thread_id], "archive").unwrap();
+        assert!(store.account_stamp(&a1.id).unwrap() > s2);
     }
 }

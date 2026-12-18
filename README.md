@@ -80,6 +80,12 @@ GitHub Actions соберёт `.app`, `.dmg`, `latest.json` и опублику�
 существующего `.app`, не переименовывая сам бандл, поэтому закреплённая в Dock иконка
 сохраняет идентичность и не появляется вторым «недавним» тайлом.
 
+Для нотаризации macOS-сборки (сейчас она подписана, но не нотаризована) нужны
+сертификат **Developer ID Application** из Apple Developer Program и учётные данные
+нотаризации: секреты `APPLE_ID`, `APPLE_PASSWORD` (app-specific password) и
+`APPLE_TEAM_ID` либо `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH` в
+GitHub Actions и локальном окружении. Development-сертификатом нотаризация не делается.
+
 ## Запуск
 
 ```bash
