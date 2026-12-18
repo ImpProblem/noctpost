@@ -197,6 +197,32 @@ export default function App() {
     };
   }, []);
 
+  // Background Gmail failures used to be swallowed by the watcher; surface
+  // them as a throttled toast so "mail stopped arriving" is visible.
+  useEffect(() => {
+    if (!isTauri) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    const lastShown = new Map<string, number>();
+    void listen<{ email?: string; error?: string }>("sync:error", (event) => {
+      const email = event.payload?.email || "Gmail";
+      const now = Date.now();
+      if (now - (lastShown.get(email) ?? 0) < 300_000) return;
+      lastShown.set(email, now);
+      const reason = String(event.payload?.error || "ошибка синхронизации")
+        .replace(/\s+/g, " ")
+        .slice(0, 160);
+      useMail.getState().pushToast(`Gmail ${email}: ${reason}`);
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   useHotkeys();
 
   // No WebView context menu (Reload/Inspect) anywhere except text fields.

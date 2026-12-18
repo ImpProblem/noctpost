@@ -776,18 +776,21 @@ impl Store {
         let mut filter_args: Vec<Value> = Vec::new();
 
         if let Some(from) = parsed.from {
-            filters.push("(ulower(m.from_email) LIKE ? OR ulower(m.from_name) LIKE ?)".to_string());
-            let like = format!("%{}%", from.to_lowercase());
+            filters.push(
+                "(ulower(m.from_email) LIKE ? ESCAPE '\\' OR ulower(m.from_name) LIKE ? ESCAPE '\\')"
+                    .to_string(),
+            );
+            let like = like_contains(&from);
             filter_args.push(Value::Text(like.clone()));
             filter_args.push(Value::Text(like));
         }
         if let Some(to) = parsed.to {
-            filters.push("ulower(m.to_addr) LIKE ?".to_string());
-            filter_args.push(Value::Text(format!("%{}%", to.to_lowercase())));
+            filters.push("ulower(m.to_addr) LIKE ? ESCAPE '\\'".to_string());
+            filter_args.push(Value::Text(like_contains(&to)));
         }
         if let Some(subject) = parsed.subject {
-            filters.push("ulower(m.subject) LIKE ?".to_string());
-            filter_args.push(Value::Text(format!("%{}%", subject.to_lowercase())));
+            filters.push("ulower(m.subject) LIKE ? ESCAPE '\\'".to_string());
+            filter_args.push(Value::Text(like_contains(&subject)));
         }
         if let Some(kind) = parsed.kind {
             filters.push("fo.kind = ?".to_string());
@@ -1161,10 +1164,10 @@ impl Store {
     /// Autocomplete for the composer: people you write to or hear from.
     pub fn suggest_people(&self, query: &str, limit: i64) -> Result<Vec<PersonSuggestion>> {
         let conn = self.lock();
-        let like = format!("%{}%", query.trim().to_lowercase());
+        let like = like_contains(query.trim());
         let mut stmt = conn.prepare(
             "SELECT email, name, sent, received, last_seen FROM people \
-             WHERE ?1 = '%%' OR ulower(email) LIKE ?1 OR ulower(name) LIKE ?1 \
+             WHERE ?1 = '%%' OR ulower(email) LIKE ?1 ESCAPE '\\' OR ulower(name) LIKE ?1 ESCAPE '\\' \
              ORDER BY (sent * 2 + received) DESC, last_seen DESC LIMIT ?2",
         )?;
         let rows = stmt
@@ -2329,6 +2332,17 @@ impl ParsedSearch {
     }
 }
 
+/// Builds a literal LIKE-substring pattern: user input `%`, `_` and `\`
+/// must not turn into wildcards in `from:`, `subject:` or contact filters.
+fn like_contains(value: &str) -> String {
+    let escaped = value
+        .to_lowercase()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
 fn parse_search(input: &str) -> ParsedSearch {
     let mut parsed = ParsedSearch::default();
     let mut terms: Vec<&str> = Vec::new();
@@ -3024,5 +3038,15 @@ mod tests {
         assert_eq!(inbox_items.len(), 1);
         assert!(!inbox_items[0].archived);
         assert!(store.list_threads(&archive_view).unwrap().is_empty());
+    }
+
+    #[test]
+    fn search_prefix_wildcards_are_literal() {
+        let store = Store::open_in_memory().unwrap();
+        // A lone SQL wildcard must not match every seeded message.
+        assert!(store.search("subject:%", 50).unwrap().is_empty());
+        assert!(store.search("subject:_", 50).unwrap().is_empty());
+        assert!(store.search("from:%", 50).unwrap().is_empty());
+        assert!(store.search("to:%", 50).unwrap().is_empty());
     }
 }

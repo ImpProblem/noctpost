@@ -90,6 +90,7 @@ fn password_for(email: &str) -> Result<String, String> {
 }
 
 fn forget_password(email: &str) {
+    gmail::evict_tokens(email);
     let mut vault = read_keychain_vault();
     if vault.remove(email).is_some() {
         let _ = write_keychain_vault(&vault);
@@ -100,6 +101,7 @@ fn forget_password(email: &str) {
 }
 
 fn remember_password(email: &str, password: &str) -> Result<(), String> {
+    gmail::evict_tokens(email);
     let mut vault = read_keychain_vault();
     vault.insert(email.to_string(), password.to_string());
     write_keychain_vault(&vault)?;
@@ -1162,7 +1164,7 @@ async fn gmail_auth(
     let account = store
         .add_oauth_account(&name, &tokens.email)
         .map_err(err)?;
-    remember_password(&tokens.email, &serde_json::to_string(&tokens).map_err(err)?)?;
+    gmail::remember_tokens(&tokens).map_err(err)?;
 
     let worker_store = store.clone();
     let worker_account = account.clone();
@@ -1317,6 +1319,8 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
     let app = handle;
     std::thread::spawn(move || {
         let mut first = true;
+        let mut gmail_failures: u32 = 0;
+        let mut last_gmail_error: Option<std::time::Instant> = None;
         loop {
             // Re-read the account every round: settings can be edited and the
             // account can disappear while this thread is waiting in IDLE.
@@ -1339,10 +1343,39 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
                     wait_for_interval(interval_handle);
                 }
                 let before = store.account_stamp(&account.id).unwrap_or(0);
-                if gmail::sync_account(&store, &account).is_ok() {
-                    let after = store.account_stamp(&account.id).unwrap_or(0);
-                    if after != before {
-                        let _ = app.emit("mail:changed", account.id.clone());
+                match gmail::sync_account(&store, &account) {
+                    Ok(_) => {
+                        gmail_failures = 0;
+                        last_gmail_error = None;
+                        let after = store.account_stamp(&account.id).unwrap_or(0);
+                        if after != before {
+                            let _ = app.emit("mail:changed", account.id.clone());
+                        }
+                    }
+                    Err(error) => {
+                        gmail_failures = gmail_failures.saturating_add(1);
+                        let message = format!("{error:#}");
+                        eprintln!("gmail sync {}: {message}", account.email);
+                        let due = last_gmail_error
+                            .map(|at| at.elapsed() >= Duration::from_secs(300))
+                            .unwrap_or(true);
+                        if due {
+                            last_gmail_error = Some(std::time::Instant::now());
+                            let _ = app.emit(
+                                "sync:error",
+                                serde_json::json!({
+                                    "accountId": account.id,
+                                    "email": account.email,
+                                    "error": message,
+                                }),
+                            );
+                        }
+                        // Back off on repeated failures (expired token, quota,
+                        // offline) instead of hammering Gmail every 15s.
+                        let backoff = 15u64
+                            .saturating_mul(1u64 << (gmail_failures.min(4) - 1))
+                            .min(240);
+                        std::thread::sleep(Duration::from_secs(backoff));
                     }
                 }
                 continue;

@@ -64,6 +64,24 @@ pub struct Tokens {
     pub client_id: String,
 }
 
+/// Parsed OAuth tokens are cached in memory so the 15-second Gmail poll does
+/// not read Keychain on every tick. Refreshes update both Keychain and cache.
+static TOKEN_CACHE: OnceLock<Mutex<HashMap<String, Tokens>>> = OnceLock::new();
+
+fn token_cache() -> &'static Mutex<HashMap<String, Tokens>> {
+    TOKEN_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn token_key(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
+pub fn evict_tokens(email: &str) {
+    if let Ok(mut cache) = token_cache().lock() {
+        cache.remove(&token_key(email));
+    }
+}
+
 #[derive(Deserialize)]
 struct TokenResponse {
     access_token: String,
@@ -272,15 +290,33 @@ pub fn authorize() -> Result<Tokens> {
     })
 }
 
-fn save_tokens(tokens: &Tokens) -> Result<()> {
+/// Persist freshly issued/refreshed OAuth tokens and update the memory cache.
+pub fn remember_tokens(tokens: &Tokens) -> Result<()> {
     let raw = serde_json::to_string(tokens)?;
     crate::remember_password(&tokens.email, &raw).map_err(|e| anyhow!(e))?;
+    if let Ok(mut cache) = token_cache().lock() {
+        cache.insert(token_key(&tokens.email), tokens.clone());
+    }
     Ok(())
 }
 
+fn save_tokens(tokens: &Tokens) -> Result<()> {
+    remember_tokens(tokens)
+}
+
 pub fn load_tokens(account: &Account) -> Result<Tokens> {
+    let key = token_key(&account.email);
+    if let Ok(cache) = token_cache().lock() {
+        if let Some(tokens) = cache.get(&key) {
+            return Ok(tokens.clone());
+        }
+    }
     let raw = crate::password_for(&account.email).map_err(|e| anyhow!(e))?;
-    serde_json::from_str(&raw).context("токены Gmail")
+    let tokens: Tokens = serde_json::from_str(&raw).context("токены Gmail")?;
+    if let Ok(mut cache) = token_cache().lock() {
+        cache.insert(key, tokens.clone());
+    }
+    Ok(tokens)
 }
 
 fn refresh_tokens(tokens: &mut Tokens) -> Result<()> {
