@@ -22,6 +22,7 @@ export function Reader() {
   const archive = useMail((s) => s.archive);
   const unarchive = useMail((s) => s.unarchive);
   const toggleStar = useMail((s) => s.toggleStar);
+  const toggleRead = useMail((s) => s.toggleRead);
   const step = useMail((s) => s.step);
   const openSnooze = useMail((s) => s.openSnooze);
   const openComposer = useMail((s) => s.openComposer);
@@ -62,6 +63,43 @@ export function Reader() {
     ...m.to.filter((person) => person.email.trim()),
   ]);
   const latest = messages[messages.length - 1];
+
+  const openThreadMenu = (x: number, y: number) => {
+    openContextMenu(x, y, [
+      { label: "Ответить", icon: "reply", hint: "R", run: () => openComposer("reply", thread.id) },
+      { label: "Ответить всем", icon: "reply-all", run: () => openComposer("replyAll", thread.id) },
+      { label: "Переслать", icon: "forward", run: () => openComposer("forward", thread.id) },
+      { separator: true },
+      {
+        label: thread.starred ? "Убрать из избранного" : "В избранное",
+        icon: "star",
+        hint: "S",
+        run: () => void toggleStar(thread.id),
+      },
+      {
+        label: thread.unread ? "Прочитано" : "Непрочитано",
+        icon: "check",
+        hint: "U",
+        run: () => void toggleRead(thread.id),
+      },
+      { label: "Отложить", icon: "clock", hint: "L", run: () => openSnooze([thread.id]) },
+      { separator: true },
+      archived
+        ? {
+            label: "Вернуть в инбокс",
+            icon: "inbox",
+            hint: "E",
+            run: () => void unarchive(thread.id),
+          }
+        : {
+            label: "В архив",
+            icon: "archive",
+            hint: "E",
+            run: () => void archive(thread.id),
+          },
+      { label: "В корзину", icon: "trash", danger: true, run: () => void trash(thread.id) },
+    ]);
+  };
 
   const saveAttachment = async (attachment: Attachment) => {
     if (!isTauri) {
@@ -142,12 +180,19 @@ export function Reader() {
         </button>
         <button
           className="action icon-only"
-          data-tip="Удалить"
-          onClick={() => pushToast("Удаление — скоро")}
+          data-tip="В корзину"
+          onClick={() => void trash(thread.id)}
         >
           <Icon name="trash" size={15} />
         </button>
-        <button className="action icon-only" data-tip="Ещё" onClick={() => pushToast("Меню письма — скоро")}>
+        <button
+          className="action icon-only"
+          data-tip="Ещё"
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            openThreadMenu(rect.right - 236, rect.bottom + 4);
+          }}
+        >
           <Icon name="more" size={15} />
         </button>
         </div>
@@ -233,32 +278,7 @@ export function Reader() {
               key={message.id}
               onContextMenu={(event) => {
                 event.preventDefault();
-                openContextMenu(event.clientX, event.clientY, [
-                  { label: "Ответить", icon: "reply", hint: "R", run: () => openComposer("reply", thread.id) },
-                  { label: "Ответить всем", icon: "reply-all", run: () => openComposer("replyAll", thread.id) },
-                  { label: "Переслать", icon: "forward", run: () => openComposer("forward", thread.id) },
-                  { separator: true },
-                  {
-                    label: thread.starred ? "Убрать из избранного" : "В избранное",
-                    icon: "star",
-                    hint: "S",
-                    run: () => void toggleStar(thread.id),
-                  },
-                  archived
-                    ? {
-                        label: "Вернуть в инбокс",
-                        icon: "inbox",
-                        hint: "E",
-                        run: () => void unarchive(thread.id),
-                      }
-                    : {
-                        label: "В архив",
-                        icon: "archive",
-                        hint: "E",
-                        run: () => void archive(thread.id),
-                      },
-                  { label: "В корзину", icon: "trash", danger: true, run: () => void trash(thread.id) },
-                ]);
+                openThreadMenu(event.clientX, event.clientY);
               }}
             >
               <div className="msg-head">
