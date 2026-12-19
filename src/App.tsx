@@ -212,7 +212,7 @@ export default function App() {
       const reason = String(event.payload?.error || "ошибка синхронизации")
         .replace(/\s+/g, " ")
         .slice(0, 160);
-      useMail.getState().pushToast(`Gmail ${email}: ${reason}`);
+      useMail.getState().pushToast(`Почта ${email}: ${reason}`);
     }).then((fn) => {
       if (disposed) fn();
       else unlisten = fn;

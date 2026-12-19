@@ -41,6 +41,8 @@ export interface ComposerDraft {
   sending: boolean;
   error?: string;
   attachments: { path: string; name: string }[];
+  /** User already saw the "mentioned an attachment" confirmation. */
+  attachmentWarned?: boolean;
 }
 
 export interface Toast {
@@ -1532,7 +1534,15 @@ export const useMail = create<MailState>((set, get) => {
     updateComposer: (patch) =>
       set((state) => {
         const previous = state.composer;
-        const composer = state.composer ? { ...state.composer, ...patch } : state.composer;
+        const composer = state.composer
+          ? {
+              ...state.composer,
+              ...patch,
+              ...("body" in patch || "subject" in patch || "attachments" in patch
+                ? { attachmentWarned: false }
+                : {}),
+            }
+          : state.composer;
         if (previous && composer && previous.accountId !== composer.accountId) {
           deleteServerDraft(previous.accountId, previous.draftId);
         }
@@ -1598,6 +1608,28 @@ export const useMail = create<MailState>((set, get) => {
       if (to.length === 0) {
         set({ composer: { ...draft, error: "Укажите получателя" }, composerMinimized: false });
         return;
+      }
+
+      if (draft.attachments.length === 0 && !draft.attachmentWarned) {
+        // Only look at the author's own text, not a quoted previous letter.
+        const ownText = draft.body.split(/\n(?:--\s|>)/)[0] ?? draft.body;
+        const mentionsAttachment =
+          /(?:во\s+вложени[ия]|в\s+приложени[ия]|прикреп(?:ил|ила|ляю|лено|лён)|вложил[аи]?\b)/i.test(
+            ownText,
+          ) ||
+          /(?:во\s+вложени[ия]|с\s+вложением)/i.test(draft.subject);
+        if (mentionsAttachment) {
+          set({
+            composer: {
+              ...draft,
+              attachmentWarned: true,
+              error:
+                "Похоже, вы упомянули вложение, но файл не прикреплён. Нажмите «Отправить» ещё раз, чтобы отправить без вложения.",
+            },
+            composerMinimized: false,
+          });
+          return;
+        }
       }
 
       const snapshot: ComposerDraft = { ...draft, sending: false };

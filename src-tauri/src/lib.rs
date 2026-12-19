@@ -1308,6 +1308,30 @@ fn watcher_ids() -> &'static Mutex<std::collections::HashSet<String>> {
     IDS.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
 }
 
+fn report_sync_error(
+    app: &tauri::AppHandle,
+    account_id: &str,
+    email: &str,
+    error: &str,
+    last: &mut Option<std::time::Instant>,
+) {
+    eprintln!("sync {email}: {error}");
+    let due = last
+        .map(|at| at.elapsed() >= Duration::from_secs(300))
+        .unwrap_or(true);
+    if due {
+        *last = Some(std::time::Instant::now());
+        let _ = app.emit(
+            "sync:error",
+            serde_json::json!({
+                "accountId": account_id,
+                "email": email,
+                "error": error,
+            }),
+        );
+    }
+}
+
 fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: Account) {
     {
         let mut ids = watcher_ids().lock().unwrap_or_else(|e| e.into_inner());
@@ -1321,6 +1345,7 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
         let mut first = true;
         let mut gmail_failures: u32 = 0;
         let mut last_gmail_error: Option<std::time::Instant> = None;
+        let mut last_imap_error: Option<std::time::Instant> = None;
         loop {
             // Re-read the account every round: settings can be edited and the
             // account can disappear while this thread is waiting in IDLE.
@@ -1403,11 +1428,21 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
                     let _gate = acquire_imap_gate();
                     noct_core::mail::sync_account(&store, &account, &password)
                 };
-                if synced.is_ok() {
-                    let after = store.account_stamp(&account.id).unwrap_or(0);
-                    if after != before {
-                        let _ = app.emit("mail:changed", account.id.clone());
+                match synced {
+                    Ok(_) => {
+                        last_imap_error = None;
+                        let after = store.account_stamp(&account.id).unwrap_or(0);
+                        if after != before {
+                            let _ = app.emit("mail:changed", account.id.clone());
+                        }
                     }
+                    Err(error) => report_sync_error(
+                        &app,
+                        &account.id,
+                        &account.email,
+                        &format!("{error:#}"),
+                        &mut last_imap_error,
+                    ),
                 }
             }
 
@@ -1425,11 +1460,21 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
                         let _gate = acquire_imap_gate();
                         noct_core::mail::sync_inbox(&store, &account, &password)
                     };
-                    if synced.is_ok() {
-                        let after = store.account_stamp(&account.id).unwrap_or(0);
-                        if after != before {
-                            let _ = app.emit("mail:changed", account.id.clone());
+                    match synced {
+                        Ok(_) => {
+                            last_imap_error = None;
+                            let after = store.account_stamp(&account.id).unwrap_or(0);
+                            if after != before {
+                                let _ = app.emit("mail:changed", account.id.clone());
+                            }
                         }
+                        Err(error) => report_sync_error(
+                            &app,
+                            &account.id,
+                            &account.email,
+                            &format!("{error:#}"),
+                            &mut last_imap_error,
+                        ),
                     }
                 }
                 Ok(false) => {
@@ -1440,15 +1485,34 @@ fn spawn_account_watcher(handle: tauri::AppHandle, store: Arc<Store>, initial: A
                             let _gate = acquire_imap_gate();
                             noct_core::mail::sync_inbox(&store, &account, &password)
                         };
-                        if synced.is_ok() {
-                            let after = store.account_stamp(&account.id).unwrap_or(0);
-                            if after != before {
-                                let _ = app.emit("mail:changed", account.id.clone());
+                        match synced {
+                            Ok(_) => {
+                                last_imap_error = None;
+                                let after = store.account_stamp(&account.id).unwrap_or(0);
+                                if after != before {
+                                    let _ = app.emit("mail:changed", account.id.clone());
+                                }
                             }
+                            Err(error) => report_sync_error(
+                                &app,
+                                &account.id,
+                                &account.email,
+                                &format!("{error:#}"),
+                                &mut last_imap_error,
+                            ),
                         }
                     }
                 }
-                Err(_) => std::thread::sleep(Duration::from_secs(5)),
+                Err(error) => {
+                    report_sync_error(
+                        &app,
+                        &account.id,
+                        &account.email,
+                        &format!("IMAP IDLE: {error:#}"),
+                        &mut last_imap_error,
+                    );
+                    std::thread::sleep(Duration::from_secs(5));
+                }
             }
         }
         if let Ok(mut ids) = watcher_ids().lock() {
@@ -1529,6 +1593,9 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let store = Arc::new(Store::open(dir.join("noctpost.db"))?);
+            if let Err(error) = store.daily_backup(&dir.join("backups")) {
+                eprintln!("daily backup: {error:#}");
+            }
 
             if let Ok(path) = std::env::var("NOCTPOST_IMPORT") {
                 import_accounts(&store, &path);

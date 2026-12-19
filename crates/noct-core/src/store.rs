@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result};
@@ -298,6 +298,38 @@ impl Store {
         store.rebuild_people_if_needed()?;
         store.reset_folder_sync_if_needed()?;
         Ok(store)
+    }
+
+    /// Creates at most one consistent SQLite backup per UTC day in `dir` and
+    /// keeps the newest seven files. VACUUM INTO is safe while WAL is active.
+    pub fn daily_backup(&self, dir: &Path) -> Result<Option<PathBuf>> {
+        std::fs::create_dir_all(dir)?;
+        let name = format!("noctpost-{}.db", chrono::Utc::now().format("%Y-%m-%d"));
+        let target = dir.join(name);
+        if target.exists() {
+            return Ok(None);
+        }
+        let quoted = target.to_string_lossy().replace('\'', "''");
+        {
+            let conn = self.lock();
+            conn.execute_batch(&format!("VACUUM INTO '{quoted}'"))?;
+        }
+        let mut backups: Vec<PathBuf> = std::fs::read_dir(dir)?
+            .filter_map(|entry| entry.ok().map(|item| item.path()))
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .map(|name| name.starts_with("noctpost-") && name.ends_with(".db"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        backups.sort();
+        if backups.len() > 7 {
+            for old in &backups[..backups.len() - 7] {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+        Ok(Some(target))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -3172,5 +3204,46 @@ mod tests {
 
         store.move_threads(&[thread_id], "archive").unwrap();
         assert!(store.account_stamp(&a1.id).unwrap() > s2);
+    }
+
+    #[test]
+    fn daily_backup_creates_consistent_copy_once_per_day() {
+        let store = Store::open_in_memory().unwrap();
+        let account = store.add_account(&real_account()).unwrap();
+        let inbox = store
+            .upsert_folder(&account.id, "INBOX", FolderKind::Inbox, 0)
+            .unwrap();
+        store
+            .upsert_incoming(&IncomingMessage {
+                id: format!("{}:INBOX:1", account.id),
+                account_id: account.id.clone(),
+                folder_id: inbox,
+                mailbox: "INBOX".to_string(),
+                uid: 1,
+                thread_key: "backup-thread".to_string(),
+                subject: "Бэкап".to_string(),
+                from: Person::new("Анна", "anna@example.com"),
+                to: vec![],
+                cc: vec![],
+                body_text: "Текст".to_string(),
+                body_html: None,
+                date: 1_700_000_000_000,
+                unread: true,
+                has_attachments: false,
+                message_id_header: None,
+                remote_id: None,
+                attachments: vec![],
+                list_unsubscribe: None,
+                list_unsubscribe_post: None,
+            })
+            .unwrap();
+        let dir = std::env::temp_dir().join(format!("noct-backup-{}", uuid::Uuid::new_v4()));
+        let backup = store.daily_backup(&dir).unwrap().expect("backup path");
+        assert!(backup.exists());
+        let copy = Store::open(&backup).unwrap();
+        assert_eq!(copy.bootstrap().unwrap().accounts.len(), 1);
+        assert_eq!(copy.list_threads(&ThreadFilter::inbox()).unwrap().len(), 1);
+        assert!(store.daily_backup(&dir).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
